@@ -289,9 +289,15 @@ class BridgeService : Service() {
             bytes += size
         }
         val last = page.lastOrNull()?.getString("id") ?: afterId.toString()
+        val more = items.size > page.size
+        val left = if (!more) 0 else when (kind) {
+            "sms" -> phone.smsCountAfter(last.toLong())
+            "calls" -> phone.callsCountAfter(last.toLong())
+            else -> phone.contactsCountAfter(last.toLong())
+        }
         push(
             JSONObject().put("t", "page").put("kind", kind).put("items", JSONArray(page))
-                .put("cursor", "v2:$last").put("more", items.size > page.size)
+                .put("cursor", "v2:$last").put("more", more).put("left", left)
         )
     }
 

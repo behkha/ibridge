@@ -120,6 +120,12 @@ class Phone(private val context: Context) {
         )?.use { c -> buildList { while (c.moveToNext()) add(smsItem(c)) } }.orEmpty()
     }
 
+    /** Texts still to come after [afterId]. */
+    fun smsCountAfter(afterId: Long) = countAfter(
+        Telephony.Sms.CONTENT_URI, Telephony.Sms._ID, afterId, Manifest.permission.READ_SMS,
+        " AND ${Telephony.Sms.TYPE} != ${Telephony.Sms.MESSAGE_TYPE_DRAFT}",
+    )
+
     /** Re-reads specific texts, oldest first: new rows, and rows whose state changed. */
     fun smsByIds(ids: Collection<Long>): List<JSONObject> {
         if (ids.isEmpty() || !has(Manifest.permission.READ_SMS)) return emptyList()
@@ -200,6 +206,8 @@ class Phone(private val context: Context) {
         )?.use { c -> buildList { while (c.moveToNext()) add(callItem(c)) } }.orEmpty()
     }
 
+    fun callsCountAfter(afterId: Long) = countAfter(CallLog.Calls.CONTENT_URI, CallLog.Calls._ID, afterId, Manifest.permission.READ_CALL_LOG)
+
     /** Every call-log `_id`, to find deleted rows; null when the read fails (never taken for "all deleted"). */
     fun callIds(): HashSet<Long>? {
         if (!has(Manifest.permission.READ_CALL_LOG)) return null
@@ -233,6 +241,12 @@ class Phone(private val context: Context) {
             }
         }
         return byId.values.toList()
+    }
+
+    fun contactsCountAfter(afterId: Long): Int {
+        if (!has(Manifest.permission.READ_CONTACTS)) return 0
+        return resolver.query(PhoneKind.CONTENT_URI, arrayOf(PhoneKind.CONTACT_ID), "${PhoneKind.CONTACT_ID} > ?", arrayOf(afterId.toString()), null)
+            ?.use { c -> HashSet<Long>().apply { while (c.moveToNext()) add(c.getLong(0)) }.size } ?: 0
     }
 
     /** A hash of every contact's name and numbers: changes when a contact is added, edited or deleted. */
@@ -279,6 +293,12 @@ class Phone(private val context: Context) {
 
     fun ignoresBatteryOptimizations(): Boolean =
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+    /** The cursor's own count: the call log provider refuses `count(*)`. */
+    private fun countAfter(uri: Uri, col: String, afterId: Long, perm: String, and: String = ""): Int {
+        if (!has(perm)) return 0
+        return resolver.query(uri, arrayOf(col), "$col > ?$and", arrayOf(afterId.toString()), null)?.use { it.count } ?: 0
+    }
 
     private fun maxId(uri: Uri, col: String, perm: String): Long {
         if (!has(perm)) return 0

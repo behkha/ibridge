@@ -36,7 +36,11 @@ struct LinkPill: View {
                 switch store.link {
                 case .linked:
                     LinkGlyph(linked: true, color: Palette.linked)
-                    Text(store.peerName).environment(\.layoutDirection, .leftToRight)
+                    if let p = store.syncProgress {
+                        Text(store.syncPaused ? "Paused \(Fmt.percent(p))" : "Syncing \(Fmt.percent(p))").monospacedDigit()
+                    } else {
+                        Text(store.peerName).environment(\.layoutDirection, .leftToRight)
+                    }
                 case .outOfReach:
                     LinkGlyph(linked: false, color: Palette.secondary)
                     Text("Out of reach")
@@ -51,7 +55,13 @@ struct LinkPill: View {
             .foregroundStyle(foreground)
             .padding(.leading, 10).padding(.trailing, 12)
             .frame(height: 32)
-            .background(background, in: Capsule())
+            .background(alignment: .leading) {
+                if let p = store.syncProgress, store.link != .unpaired {
+                    ProgressFill(value: p, color: store.link == .linked ? Palette.linkedFill : Palette.awayFill)
+                }
+            }
+            .background(background)
+            .clipShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -75,11 +85,27 @@ struct LinkPill: View {
 
     private var label: String {
         switch store.link {
+        case .linked where store.syncProgress != nil:
+            store.syncPaused ? String(localized: "Paused \(Fmt.percent(store.syncProgress ?? 0))") : String(localized: "Syncing \(Fmt.percent(store.syncProgress ?? 0))")
         case .linked: String(localized: "Linked to \(store.peerName), encrypted")
         case .outOfReach: String(localized: "\(store.peerName) out of reach")
         case .connecting: String(localized: "Connecting to \(store.peerName)")
         case .unpaired: String(localized: "Pair with your Android phone")
         }
+    }
+}
+
+/// A bar's filled part, from the leading edge (right in Persian).
+struct ProgressFill: View {
+    var value: Double
+    var color: Color
+
+    var body: some View {
+        GeometryReader { g in
+            Rectangle().fill(color).frame(width: g.size.width * value)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityHidden(true)
     }
 }
 

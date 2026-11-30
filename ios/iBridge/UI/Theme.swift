@@ -7,6 +7,8 @@ enum Palette {
     static let accent = Color(hex: 0x1D5BD8)
     static let linked = Color(hex: 0x137A4B)
     static let linkedBg = Color(hex: 0xE6F4EC)
+    static let linkedFill = Color(hex: 0xB9DFC9)
+    static let awayFill = Color(hex: 0xD5D9E0)
     static let linkedInk = Color(hex: 0x0F5E3A)
     static let away = Color(hex: 0xA65300)
     static let awayBg = Color(hex: 0xFFF1E0)
@@ -114,6 +116,9 @@ enum Fmt {
         guard Font.isPersian else { return s }
         return String(s.map { ch in ch.isASCII && ch.isNumber ? Character(UnicodeScalar(0x06F0 + Int(String(ch))!)!) : ch })
     }
+
+    /// "66%", in the locale's digits. Rounded down: never 100 before the end.
+    static func percent(_ v: Double) -> String { ((v * 100).rounded(.down) / 100).formatted(.percent.precision(.fractionLength(0))) }
 
     /// "482 913": groups of three.
     static func code(_ c: String) -> String {

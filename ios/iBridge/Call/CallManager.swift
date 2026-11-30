@@ -34,7 +34,9 @@ final class CallManager: NSObject {
         var seen = true         // Android mentioned it since the link last came up
         var stated = false      // a `call.state` came for it: Android re-sends that state after relinking
     }
-    private var relay: Relay?
+    private var relay: Relay? {
+        didSet { if store.inCall != (relay != nil) { store.inCall = relay != nil } }
+    }
     private var txSeq: UInt16 = 0
     /// Bumped whenever the relay changes or the link goes up or down: stale timers check it and do nothing.
     private var epoch = 0

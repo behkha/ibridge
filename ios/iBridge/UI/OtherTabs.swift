@@ -298,6 +298,20 @@ private struct PhoneCard: View {
                 Text(title).font(.app(22, .semibold))
                 Text(detail).font(.app(15)).foregroundStyle(linked ? ink : Palette.caption)
             }
+            ForEach(runs, id: \.0) { kind, run in
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text(kind)
+                        Spacer(minLength: 8)
+                        Text("\(run.done.formatted()) of \((run.done + run.left).formatted())").monospacedDigit()
+                    }
+                    .font(.app(15))
+                    ProgressFill(value: Double(run.done) / Double(max(run.done + run.left, 1)), color: linked ? Palette.linked : Palette.secondary)
+                        .frame(height: 6)
+                        .background(linked ? Color(hex: 0xC5E4D2) : Palette.awayFill)
+                        .clipShape(Capsule())
+                }
+            }
             HStack(spacing: 8) {
                 stat(store.status.flatMap { $0.battery >= 0 ? (Double($0.battery) / 100).formatted(.percent) : nil } ?? "–", "battery")
                 ForEach(simSlots, id: \.0) { slot, carrier in
@@ -310,6 +324,12 @@ private struct PhoneCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(linked ? Palette.linkedBg : Palette.field, in: RoundedRectangle(cornerRadius: 22))
         .accessibilityElement(children: .combine)
+    }
+
+    /// Kinds with a sync longer than one page, while any runs.
+    private var runs: [(String, SyncRun)] {
+        [("sms", String(localized: "Texts")), ("calls", String(localized: "Calls")), ("contacts", String(localized: "Contacts"))]
+            .compactMap { kind, title in store.runs[kind].map { (title, $0) } }
     }
 
     private var simSlots: [(Int, String)] {

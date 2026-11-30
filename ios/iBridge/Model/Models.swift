@@ -54,6 +54,12 @@ struct OneTimeCode: Codable, Equatable {
     var ts: Date
 }
 
+/// One kind's history sync: items received and still to come (PROTOCOL.md 6, `left`).
+struct SyncRun: Codable, Equatable {
+    var done = 0
+    var left = 0
+}
+
 struct PhoneStatus: Codable, Equatable {
     struct Sim: Codable, Equatable { var sim: Int; var carrier: String; var signal: Int }
     var battery: Int

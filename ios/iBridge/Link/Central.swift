@@ -345,7 +345,8 @@ final class Central: NSObject {
                     store.syncing.insert(kind)
                     send(["t": "sync", "kind": kind, "cursor": store.cursors[kind] ?? NSNull(), "limit": 200])
                 }
-                if store.contacts.isEmpty { refreshContacts() }
+                // A contacts cursor is only there mid-sync: one cut off by the last link starts over.
+                if store.contacts.isEmpty || store.cursors["contacts"] != nil { refreshContacts() }
                 flush()
                 calls.linkLive()
                 if benchOnLive { benchOnLive = false; startBench() } // launch argument `-bench YES`

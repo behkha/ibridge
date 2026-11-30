@@ -780,6 +780,46 @@
           }
         }
       }
+    },
+    "Syncing %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "همگام‌سازی %@"
+          }
+        }
+      }
+    },
+    "Paused %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مکث %@"
+          }
+        }
+      }
+    },
+    "Texts": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام‌ها"
+          }
+        }
+      }
+    },
+    "%@ of %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ از %2$@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

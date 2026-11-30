@@ -178,7 +178,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 | `t` | Fields | When |
 |---|---|---|
 | `status` | `battery` 0–100, `charging`, `sims`: [{`sim`, `carrier`, `signal` 0–4}], `perms`: {`sms`, `calls`, `contacts`, `notifications`, `battery`}, `name`, `audio` (section 8) | after `hello`, then on any change, at most every 30 s |
-| `page` | `kind`, `items`, `cursor`, `more` | answer to `sync` |
+| `page` | `kind`, `items`, `cursor`, `more`, `left` | answer to `sync`; `left`: items still to come after this page, 0 when `more` is false |
 | `sms` | `id`, `thread`, `addr`, `name`?, `body`, `ts`, `dir`: `in` \| `out`, `read`, `sim`, `state`: `ok` \| `pending` \| `failed`, `code`? (one-time code found in an incoming text) | each text received or sent on A, and again when a stored text's `state` changes |
 | `sms.read` | `ids`: [sms ids] | texts that became read on A (by any app) |
 | `sms.gone` | `ids`: [sms ids] | texts deleted on A; I deletes them |
@@ -205,6 +205,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 
 - The cursor is opaque to I. `null` means "from the start": the **full history** of texts, calls and contacts.
 - A returns items oldest first and sets `more` while items remain. I asks again with the returned cursor. A page holds at most `limit` items and about **40 KB** of JSON, so a record stays well under the packet limit.
+- I shows progress for a kind whose sync takes more than one page: items received against received plus `left`, kept over a lost link and never going back; without `left` it shows none. A sync cut off mid-way goes on from its cursor; a contacts one starts over.
 - A record that would still exceed the packet limit is not sent (A logs it).
 - On every `hello` I re-syncs `sms` and `calls` from its stored cursors, so a text received while the link was down still arrives. Live `sms`/`call` messages and page items share ids, so I de-duplicates by `id`.
 - A cursor is `"v2:<last id>"`; A treats any other cursor as `null`. I moves it past each live item's numeric `id` while no paged sync of that kind is running, so a reconnect only fetches what it missed.

@@ -21,6 +21,14 @@ final class Store {
     var cursors: [String: String] = [:]
     /// Kinds with a paged sync in flight; live items must not move their cursor past unfetched pages.
     var syncing: Set<String> = []
+    /// Syncs longer than one page, by kind; kept over a lost link, so the progress goes on where it was.
+    var runs: [String: SyncRun] = [:]
+    /// Progress of `runs`, 0 to 0.99; never goes back within a run. Nil when none is running.
+    private(set) var syncProgress: Double?
+    /// CallKit has a call. Set by the call manager.
+    var inCall = false
+    /// Android answers no `sync` while a call rings or is relayed (PROTOCOL.md 8).
+    var syncPaused: Bool { ringing != nil || inCall }
     /// Pages of a contacts sync still running.
     private var incomingContacts: [Contact] = []
     /// Public key of the Android phone whose texts and calls are stored here.
@@ -257,13 +265,38 @@ final class Store {
             if !(m.bool("more") ?? false) { contacts = incomingContacts; incomingContacts = [] }
         default: return
         }
+        track(kind, items.count, m)
         cursors[kind] = m.str("cursor")
         if (m.bool("more") ?? false) { onMorePages?(kind, m.str("cursor")) } else {
             syncing.remove(kind)
             if kind == "contacts" { cursors["contacts"] = nil }
             if kind == "sms" { failOrphans() }
+            if syncing.isEmpty { endRuns() }
         }
     }
+
+    /// Counts a page towards its kind's run. Before `cursors[kind]` moves: none yet means a run from the start.
+    private func track(_ kind: String, _ count: Int, _ m: [String: Any]) {
+        guard let left = m.int("left"), m.bool("more") == true || runs[kind] != nil else { return }
+        var run = cursors[kind] == nil ? SyncRun() : runs[kind] ?? SyncRun()
+        run.done += count
+        run.left = left
+        runs[kind] = run
+        showRuns()
+    }
+
+    private func showRuns() {
+        let done = runs.values.reduce(0) { $0 + $1.done }, left = runs.values.reduce(0) { $0 + $1.left }
+        syncProgress = done + left == 0 ? nil : max(syncProgress ?? 0, min(0.99, Double(done) / Double(done + left)))
+    }
+
+    func endRuns() {
+        runs = [:]
+        syncProgress = nil
+    }
+
+    /// Demo only.
+    func demoRuns(_ r: [String: SyncRun]) { runs = r; showRuns() }
 
     /// Set by the central: asks Android for the next page.
     var onMorePages: ((String, String?) -> Void)?
@@ -288,6 +321,7 @@ final class Store {
         peer = p
         if dataOwner != p.publicKey {
             messages = [:]; calls = [:]; contacts = []; cursors = [:]; latestCode = nil; tints = [:]; outbox = []; pendingRead = []
+            endRuns()
             audioState = "setup"
             dataOwner = p.publicKey
         }
@@ -297,6 +331,7 @@ final class Store {
     func unpair() {
         cursors = [:]
         syncing = []
+        endRuns()
         outbox = [] // never send these through a phone paired later
         pendingRead = []
         peer = nil
@@ -313,6 +348,7 @@ final class Store {
         var owner: Data?
         var outbox: [Outgoing]?
         var read: [String]?
+        var runs: [String: SyncRun]?
     }
 
     private static var file: URL {
@@ -334,12 +370,14 @@ final class Store {
         dataOwner = s.owner
         outbox = s.outbox ?? []
         pendingRead = Set(s.read ?? [])
+        runs = s.runs ?? [:]
+        showRuns()
     }
 
     func save() {
         guard !isDemo else { return }
         let s = Saved(messages: Array(messages.values), calls: Array(calls.values), contacts: contacts, code: latestCode, tints: tints, cursors: cursors, owner: dataOwner,
-                      outbox: outbox, read: Array(pendingRead))
+                      outbox: outbox, read: Array(pendingRead), runs: runs)
         try? JSONEncoder().encode(s).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }
