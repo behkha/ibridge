@@ -73,8 +73,8 @@ class Gatt(
     private var framer = Framer()
     /** Whole packets waiting; split into chunks only when they start, so an `AUDIO` packet can go first (PROTOCOL.md 2). */
     private val outbox = ArrayDeque<ByteArray>()
-    /** One history page: the `sync` it answers, its plaintext, and what the log says about it. */
-    class Page(val request: org.json.JSONObject, val plain: ByteArray, val what: String)
+    /** One history page: the `sync` it answers, its plaintext, what the log says about it, and the `sync` expected after it. */
+    class Page(val request: org.json.JSONObject, val plain: ByteArray, val what: String, val next: org.json.JSONObject?)
 
     /** Pages waiting, sealed only when they start: every other message goes first, and [takePages] can take them back. */
     private val pages = ArrayDeque<Page>()
@@ -102,7 +102,7 @@ class Gatt(
     var audioDropped = 0L
         private set
     val audioQueued get() = audioOut.size
-    var engine: LinkEngine? = null
+    @Volatile var engine: LinkEngine? = null
         private set
 
     private var advertising = false

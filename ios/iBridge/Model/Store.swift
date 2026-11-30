@@ -206,7 +206,31 @@ final class Store {
 
     // MARK: incoming messages (PROTOCOL.md 6)
 
+    /// Pages of texts that arrived and are not stored yet.
+    @ObservationIgnored private var waitingPages: [[String: Any]] = []
+
+    /// Stores the waiting pages, items and cursors together.
+    func commitPages() {
+        guard !waitingPages.isEmpty else { return }
+        let pages = waitingPages
+        waitingPages = []
+        pages.forEach(page)
+        saveSoon()
+        if !pendingRead.isEmpty { onOutbox?() }
+    }
+
     func apply(_ m: [String: Any]) {
+        if m.str("t") == "page", m.bool("more") == true, let kind = m.str("kind"), ["sms", "calls", "contacts"].contains(kind) {
+            onMorePages?(kind, m.str("cursor")) // before the work below: the next page travels meanwhile
+            if kind == "sms" { // stored once a second: the screen draws all conversations again after each change
+                waitingPages.append(m)
+                if waitingPages.count == 1 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in MainActor.assumeIsolated { self?.commitPages() } }
+                }
+                return
+            }
+        }
+        commitPages() // what follows may be about a text in them
         switch m.str("t") {
         case "status":
             status = PhoneStatus(m)
@@ -337,9 +361,8 @@ final class Store {
     }
 
     private func page(_ m: [String: Any]) {
-        guard let kind = m.str("kind"), ["sms", "calls", "contacts"].contains(kind) else { return }
+        guard let kind = m.str("kind") else { return }
         let items = m["items"] as? [[String: Any]] ?? []
-        if m.bool("more") == true { onMorePages?(kind, m.str("cursor")) } // before the work below: the next page travels meanwhile
         switch kind {
         case "sms":
             for item in items {
@@ -416,6 +439,7 @@ final class Store {
     /// A newly paired phone: drop what came from a different one.
     func adopt(_ p: PairedPeer) {
         peer = p
+        waitingPages = []
         if dataOwner != p.publicKey {
             messages = [:]; calls = [:]; contacts = []; cursors = [:]; latestCode = nil; tints = [:]; outbox = []; pendingRead = []; pendingStars = [:]; contactsVersion = 0
             pinnedChats = []; pinnedTexts = [:]
@@ -428,6 +452,7 @@ final class Store {
     }
 
     func unpair() {
+        waitingPages = []
         cursors = [:]
         syncing = []
         endRuns()
@@ -487,7 +512,7 @@ final class Store {
     }
 
     private static let disk = DispatchQueue(label: "app.ibridge.store")
-    private var saveDue = false
+    @ObservationIgnored private var saveDue = false
 
     /// Pages of a running sync share a save every 2 s, off the main thread: encoding all texts for each page would hold up
     /// the screen and the sync. Nothing is lost before it: the cursor is saved with the items, so they come again.

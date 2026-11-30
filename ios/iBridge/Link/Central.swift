@@ -277,6 +277,7 @@ final class Central: NSObject {
         store.session = nil
         starsSent = [:]
         store.photos.linkLost()
+        store.commitPages() // the next session goes on from their cursor
         store.syncing = [] // pages of a dropped session never arrive
         contactsAgain = false
         pingSentAt = nil

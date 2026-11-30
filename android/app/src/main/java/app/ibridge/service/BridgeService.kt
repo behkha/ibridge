@@ -282,13 +282,20 @@ class BridgeService : Service() {
         gatt.takePages().forEach { sync(it) }
     }
 
+    /** A page read before it was asked for: good for exactly this link, request and [historyVersion]. */
+    private class Ahead(val link: LinkEngine?, val version: Int, val request: String, val page: Gatt.Page)
+
+    /** Per kind, the page after the last one answered, read while that one travels. [historyWorker] only. */
+    private val ahead = HashMap<String, Ahead>()
+
     private fun sync(m: JSONObject) {
         val kind = m.optString("kind")
         if (callBusy) { heldSyncs[kind] = m; return }
         val asked = gatt.engine
         val version = historyVersion
         historyWorker.execute {
-            val page = runCatching { historyPage(m) }
+            val ready = ahead.remove(kind)?.takeIf { it.link === asked && it.version == version && it.request == pageKey(m) }
+            val page = runCatching { ready?.page ?: historyPage(m) }
             gatt.post {
                 when {
                     gatt.engine !== asked -> Unit
@@ -297,8 +304,13 @@ class BridgeService : Service() {
                     else -> page.getOrThrow()?.let { gatt.sendPage(it) }
                 }
             }
+            val next = page.getOrNull()?.next ?: return@execute
+            if (gatt.engine !== asked || version != historyVersion) return@execute
+            runCatching { historyPage(next) }.getOrNull()?.let { ahead[kind] = Ahead(asked, version, pageKey(next), it) }
         }
     }
+
+    private fun pageKey(m: JSONObject) = "${m.opt("cursor")} ${m.optInt("limit", 200)} ${m.optBoolean("z")}"
 
     /**
      * One page of history (PROTOCOL.md 6, "Sync and cursors"). Full history, oldest first.
@@ -340,7 +352,7 @@ class BridgeService : Service() {
         val plain = if (m.optBoolean("z") && json.size < Pack.LIMIT) Pack.deflate(json) else json
         fun ms(a: Long, b: Long) = (b - a) / 1_000_000
         val what = "page $kind: ${page.size} items, ${json.size} B, read ${ms(started, read)} count ${ms(read, counted)} pack ${ms(counted, System.nanoTime())} ms"
-        return Gatt.Page(m, plain, what)
+        return Gatt.Page(m, plain, what, if (more) JSONObject(m.toString()).put("cursor", "v2:$last") else null)
     }
 
     /**
