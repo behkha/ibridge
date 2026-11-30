@@ -218,7 +218,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 ### Favorites and photos
 
 - A favorite is Android's own star. `star` writes only that (WRITE_CONTACTS; `status.perms.star`). I shows it at once, keeps it until `starred` answers with the same `on`, and sends it again at every live link until then; `ok: false` takes it back. A star set on A comes with `contacts.changed`.
-- I asks for photos one part at a time, only while no `sync` runs, and answers come in order: `s` is a 160 px square JPEG, `l` up to 720 px, at most 15 000 raw bytes per part, so a call or a text waits behind little. `none`: no photo, or a different one than `key`. Like `sync`, a `photo` asked for while a call rings or is relayed waits until it is over.
+- I asks for photos one part at a time, only while no `sync` runs, and answers come in order: `s` is a 160 px square JPEG, `l` up to 720 px, at most 5 000 raw bytes per part, so a call or a text waits behind little. `none`: no photo, or a different one than `key`. Like `sync`, a `photo` asked for while a call rings or is relayed waits until it is over.
 
 ### While the link is down
 

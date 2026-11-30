@@ -582,8 +582,8 @@ class BridgeService : Service() {
         const val CHANNEL = "link"
         const val ACTION_UNLINK = "app.ibridge.UNLINK"
         const val PAGE_BYTES = 40_000
-        /** Raw bytes per photo record: small, so a ringing call or a text is not kept waiting behind it. */
-        const val PHOTO_PART = 15_000
+        /** Raw bytes per photo record: the link carries 5 to 12 kB/s, and a ringing call or a text waits behind one. */
+        const val PHOTO_PART = 5_000
         /** Away keys sent as id lists after `hello`, and their message types. */
         val AWAY_IDS = listOf("read" to "sms.read", "gone" to "sms.gone", "callsGone" to "calls.gone")
 
