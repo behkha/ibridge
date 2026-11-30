@@ -162,7 +162,6 @@ struct ContactPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbarColorScheme(image == nil ? .dark : nil, for: .navigationBar) // white status bar on the contact's colour
         .toolbar(.hidden, for: .tabBar)
         .confirmationDialog(c.name, isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible, presenting: picking) { purpose in
             ForEach(Array(c.phones.enumerated()), id: \.offset) { _, p in
