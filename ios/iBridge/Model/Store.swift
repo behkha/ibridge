@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import UIKit
 import UserNotifications
 
@@ -209,13 +210,19 @@ final class Store {
     /// Pages of texts that arrived and are not stored yet.
     @ObservationIgnored private var waitingPages: [[String: Any]] = []
 
+    /// A timer will commit them; only ever one.
+    @ObservationIgnored private var commitTimer = false
+    @ObservationIgnored private let log = Logger(subsystem: "app.ibridge", category: "sync")
+
     /// Stores the waiting pages, items and cursors together.
     func commitPages() {
         guard !waitingPages.isEmpty else { return }
         let pages = waitingPages
         waitingPages = []
+        let started = ContinuousClock.now
         pages.forEach(page)
         saveSoon()
+        log.notice("stored \(pages.count, privacy: .public) pages of texts in \((ContinuousClock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms")
         if !pendingRead.isEmpty { onOutbox?() }
     }
 
@@ -224,8 +231,14 @@ final class Store {
             onMorePages?(kind, m.str("cursor")) // before the work below: the next page travels meanwhile
             if kind == "sms" { // stored once a second: the screen draws all conversations again after each change
                 waitingPages.append(m)
-                if waitingPages.count == 1 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in MainActor.assumeIsolated { self?.commitPages() } }
+                if !commitTimer {
+                    commitTimer = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                        MainActor.assumeIsolated {
+                            self?.commitTimer = false
+                            self?.commitPages()
+                        }
+                    }
                 }
                 return
             }
@@ -513,15 +526,20 @@ final class Store {
 
     private static let disk = DispatchQueue(label: "app.ibridge.store")
     @ObservationIgnored private var saveDue = false
+    @ObservationIgnored private var saveTimer = false
 
     /// Pages of a running sync share a save every 2 s, off the main thread: encoding all texts for each page would hold up
     /// the screen and the sync. Nothing is lost before it: the cursor is saved with the items, so they come again.
     private func saveSoon() {
-        guard !isDemo, !saveDue else { return }
+        guard !isDemo else { return }
         saveDue = true
+        if saveTimer { return }
+        saveTimer = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.saveDue else { return }
+                guard let self else { return }
+                self.saveTimer = false
+                guard self.saveDue else { return }
                 self.saveDue = false
                 let s = self.saved
                 Self.disk.async { Self.write(s) }

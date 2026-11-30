@@ -374,6 +374,7 @@ final class Central: NSObject {
                 manager.stopScan()
                 // A ring alert from before the link dropped may be stale; Android sends `call.ring` again if it still rings.
                 if let r = store.ringing { Notify.clear(r.id); store.ringing = nil }
+                store.commitPages()
                 for kind in ["sms", "calls"] {
                     store.syncing.insert(kind)
                     sync(kind, from: store.cursors[kind])
@@ -402,11 +403,7 @@ final class Central: NSObject {
                 let contactsNowAllowed = m.str("t") == "status"
                     && (m["perms"] as? [String: Any])?["contacts"] as? Bool == true
                     && store.status?.perms["contacts"] == false
-                let started = ContinuousClock.now
                 store.apply(m)
-                if m.str("t") == "page" {
-                    log.notice("page \(m.str("kind") ?? "", privacy: .public): \((m["items"] as? [Any])?.count ?? 0, privacy: .public) items, left \(m.int("left") ?? -1, privacy: .public), applied in \((ContinuousClock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms")
-                }
                 if contactsNowAllowed || m.str("t") == "contacts.changed" { refreshContacts() }
                 if contactsAgain, m.str("t") == "page", m.str("kind") == "contacts", !store.syncing.contains("contacts") {
                     contactsAgain = false
