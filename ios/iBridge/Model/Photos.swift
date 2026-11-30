@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Observation
 import UIKit
 
@@ -25,6 +26,8 @@ final class Photos {
         var part = 0
     }
     @ObservationIgnored private var todo: [Want] = []
+    /// The contact page last opened: first, whatever `todo` holds.
+    @ObservationIgnored private var opened: Want?
     @ObservationIgnored private var loading: Loading?
     /// Not to be asked for again on this link: none there, or no answer.
     @ObservationIgnored private var skip: Set<String> = []
@@ -77,15 +80,21 @@ final class Photos {
     }
 
     /// The open contact page goes first.
-    func first(_ c: Contact) {
-        if let w = Self.want(c, "l") { todo.insert(w, at: 0) }
-    }
+    func open(_ c: Contact) { opened = Self.want(c, "l") }
+
+    /// A photo waits between two parts for the link to be idle.
+    @ObservationIgnored private var paused = false
 
     /// Asks for the next photo. `idle`: the link is live, with no sync and no call on it.
     func pump(idle: Bool) {
-        guard idle, loading == nil else { return }
-        while let w = todo.first {
-            todo.removeFirst()
+        guard idle else { return }
+        if paused {
+            paused = false
+            if !ask() { loading = nil }
+        }
+        guard loading == nil else { return }
+        while let w = opened ?? todo.first {
+            if opened != nil { opened = nil } else { todo.removeFirst() }
             if have.contains(w.stem) || skip.contains(w.stem) { continue }
             loading = Loading(want: w)
             if !ask() { todo.insert(w, at: 0); loading = nil }
@@ -102,13 +111,17 @@ final class Photos {
         return true
     }
 
+    /// Set by the central: nothing better to do on the link (asked before every part).
+    @ObservationIgnored var isIdle: () -> Bool = { false }
     /// Set by the central: a call rings or is relayed, so Android answers once it is over.
     @ObservationIgnored var waitsForCall: () -> Bool = { false }
     @ObservationIgnored var onFree: () -> Void = {}
 
     private func timedOut(_ e: Int) {
         guard e == epoch, let l = loading else { return }
-        if waitsForCall() {
+        if waitsForCall() { waited = true }
+        if waited {
+            waited = waitsForCall() // one more full wait after the call
             DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.timedOut(e) }
             return
         }
@@ -117,21 +130,24 @@ final class Photos {
         onFree()
     }
 
+    @ObservationIgnored private var waited = false
+
     func received(_ m: [String: Any]) {
         guard var l = loading, m.str("id") == l.want.id, m.str("key") == l.want.key, m.str("size") == l.want.size else { return }
         if m.bool("none") == true { return finish(l.want, nil) }
-        guard let part = m.int("part"), part == l.part, let parts = m.int("parts"), (1...60).contains(parts),
+        guard let part = m.int("part"), part == l.part else { return } // an answer to an earlier ask
+        guard let parts = m.int("parts"), (1...60).contains(parts),
               let data = m.str("data").flatMap({ Data(base64Encoded: $0) }) else { return finish(l.want, nil) }
         l.data += data
         l.part += 1
         loading = l
-        if l.part >= parts { finish(l.want, l.data) } else if !ask() { loading = nil }
+        if l.part >= parts { finish(l.want, l.data) } else if isIdle() { if !ask() { loading = nil } } else { epoch += 1; paused = true }
     }
 
     private func finish(_ w: Want, _ data: Data?) {
         loading = nil
         epoch += 1
-        guard let data, UIImage(data: data) != nil,
+        guard let data, Self.fits(data),
               (try? data.write(to: Self.file(w.stem), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else {
             skip.insert(w.stem)
             return
@@ -139,10 +155,19 @@ final class Photos {
         have.insert(w.stem)
     }
 
+    /// An image of at most 720 px (checked before decoding: a small file can claim a huge one).
+    private static func fits(_ data: Data) -> Bool {
+        guard let s = CGImageSourceCreateWithData(data as CFData, nil),
+              let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any],
+              let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int else { return false }
+        return (1...720).contains(w) && (1...720).contains(h)
+    }
+
     /// The link dropped: the half-read photo starts over on the next one.
     func linkLost() {
         if let l = loading { todo.insert(l.want, at: 0) }
         loading = nil
+        paused = false
         skip = []
         epoch += 1
     }

@@ -18,6 +18,8 @@ final class Store {
     let photos = Photos()
     /// Stars set here that Android has not answered yet.
     var pendingStars: [String: Bool] = [:]
+    /// A contacts sync asked for and not finished; kept over a lost link.
+    var contactsDue = false
     /// 1: synced with stars and photo keys. An older list is fetched once more.
     var contactsVersion = 0
     var latestCode: OneTimeCode?
@@ -88,19 +90,20 @@ final class Store {
     }
 
     var threads: [ThreadRow] {
-        Dictionary(grouping: allTexts, by: \.thread).compactMap { id, items in
+        Dictionary(grouping: allTexts, by: \.thread).compactMap { id, items -> (row: ThreadRow, rank: Int?)? in
             guard let last = items.max(by: { $0.ts < $1.ts }) else { return nil }
             let title = items.compactMap(\.name).first ?? contactName(for: last.addr) ?? last.addr
-            return ThreadRow(id: id, addr: last.addr, title: title, last: last, unread: items.filter { $0.incoming && !$0.read }.count,
-                             pinned: pinRank(last.addr) != nil)
+            let rank = pinRank(last.addr)
+            return (ThreadRow(id: id, addr: last.addr, title: title, last: last, unread: items.filter { $0.incoming && !$0.read }.count,
+                             pinned: rank != nil), rank)
         }.sorted { a, b in
-            switch (pinRank(a.addr), pinRank(b.addr)) {
+            switch (a.rank, b.rank) {
             case let (x?, y?) where x != y: x < y
             case (.some, nil): true
             case (nil, .some): false
-            default: a.last.ts > b.last.ts
+            default: a.row.last.ts > b.row.last.ts
             }
-        }
+        }.map(\.row)
     }
 
     private func pinRank(_ addr: String) -> Int? { pinnedChats.firstIndex { Self.sameNumber(addr, $0.addr) } }
@@ -234,6 +237,7 @@ final class Store {
             pendingStars[id] = nil
             if m.bool("ok") == true {
                 if let i = contacts.firstIndex(where: { $0.id == id }) { contacts[i].star = on }
+                if let i = incomingContacts.firstIndex(where: { $0.id == id }) { incomingContacts[i].star = on } // the sync read it before
             } else {
                 alert = String(localized: "The favorite wasn’t saved. Allow contacts for iBridge on the Android phone and try again.")
             }
@@ -351,6 +355,7 @@ final class Store {
             if !(m.bool("more") ?? false) {
                 contacts = incomingContacts; incomingContacts = []
                 contactsVersion = 1
+                contactsDue = false
                 photos.prune(contacts)
                 planPhotos()
             }
@@ -368,7 +373,7 @@ final class Store {
 
     /// Counts a page towards its kind's run. Before `cursors[kind]` moves: none yet means a run from the start.
     private func track(_ kind: String, _ count: Int, _ m: [String: Any]) {
-        guard let left = m.int("left"), m.bool("more") == true || runs[kind] != nil else { return }
+        guard let left = m.int("left").map({ min(max($0, 0), 10_000_000) }), m.bool("more") == true || runs[kind] != nil else { return }
         var run = cursors[kind] == nil ? SyncRun() : runs[kind] ?? SyncRun()
         run.done += count
         run.left = left
@@ -433,6 +438,7 @@ final class Store {
         status = nil
         audioState = "setup"
         PeerStore.save(nil)
+        save() // what was queued for that phone is gone for good
     }
 
     // MARK: persistence
@@ -447,6 +453,7 @@ final class Store {
         var pinnedTexts: [String: Date]?
         var stars: [String: Bool]?
         var contactsVersion: Int?
+        var contactsDue: Bool?
     }
 
     private static var file: URL {
@@ -473,6 +480,7 @@ final class Store {
         pinnedTexts = s.pinnedTexts ?? [:]
         pendingStars = s.stars ?? [:]
         contactsVersion = s.contactsVersion ?? 0
+        contactsDue = s.contactsDue ?? false
         runs = s.runs ?? [:]
         showRuns()
     }
@@ -481,7 +489,7 @@ final class Store {
         guard !isDemo else { return }
         let s = Saved(messages: Array(messages.values), calls: Array(calls.values), contacts: contacts, code: latestCode, tints: tints, cursors: cursors, owner: dataOwner,
                       outbox: outbox, read: Array(pendingRead), runs: runs,
-                      pinnedChats: pinnedChats, pinnedTexts: pinnedTexts, stars: pendingStars, contactsVersion: contactsVersion)
+                      pinnedChats: pinnedChats, pinnedTexts: pinnedTexts, stars: pendingStars, contactsVersion: contactsVersion, contactsDue: contactsDue)
         try? JSONEncoder().encode(s).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

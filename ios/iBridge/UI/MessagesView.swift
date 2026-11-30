@@ -26,6 +26,7 @@ struct MessagesView: View {
                         let pin = Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
                         Button { path = [.chat(Chat(thread: row.id, addr: row.addr))] } label: { ThreadCell(row: row) }
                             .buttonStyle(.plain)
+                            .accessibilityAction(named: "Contact") { if let c = store.contact(for: row.addr) { path = [.contact(c.id)] } }
                             .overlay(alignment: .topLeading) {
                                 PhotoTap(contact: store.contact(for: row.addr), size: 48) { path = [$0] }
                                     .padding(.leading, 16).padding(.top, Font.isPersian ? 8 : 10)

@@ -880,6 +880,16 @@
           }
         }
       }
+    },
+    "Contact": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مخاطب"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

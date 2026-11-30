@@ -156,6 +156,7 @@ struct ContactsView: View {
                     ForEach(rows) { c in
                         Button { open(c) } label: { ContactRow(contact: c) }
                             .buttonStyle(.plain)
+                            .accessibilityAction(named: "Contact") { path = [.contact(c.id)] }
                             .overlay(alignment: .leading) { PhotoTap(contact: c, size: 40) { path = [$0] } }
                             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                             .listRowSeparatorTint(Palette.separator)

@@ -44,7 +44,7 @@ struct PhotoTap: View {
         if let contact {
             Button { open(.contact(contact.id)) } label: { Color.clear.frame(width: size, height: size).contentShape(Circle()) }
                 .buttonStyle(.plain)
-                .accessibilityLabel(contact.name)
+                .accessibilityHidden(true) // the row has a named action for it
         }
     }
 }
@@ -61,13 +61,14 @@ struct Poster: View {
         ZStack {
             tint
             if let image = store.photos.image(contact, large: true) {
-                Image(uiImage: image).resizable().scaledToFill()
+                Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }
             } else {
                 Initials(title: contact.name, size: 50).opacity(0.62)
             }
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 18))
+        .contentShape(Rectangle())
         .accessibilityHidden(true)
     }
 }
@@ -107,8 +108,8 @@ struct ContactPage: View {
                 ZStack {
                     store.tintColor(for: c.phones.first?.n ?? c.id, title: c.name)
                     if let image {
-                        Image(uiImage: image).resizable().scaledToFill()
-                            .frame(maxWidth: .infinity).frame(height: 452, alignment: .top)
+                        // An overlay: a filling image must not widen the page.
+                        Color.clear.overlay(alignment: .top) { Image(uiImage: image).resizable().scaledToFill() }
                     } else {
                         Initials(title: c.name, size: 230).opacity(0.42).padding(.bottom, 60)
                     }
@@ -155,12 +156,13 @@ struct ContactPage: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .confirmationDialog(c.name, isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible, presenting: picking) { purpose in
-            ForEach(c.phones, id: \.n) { p in
+            ForEach(Array(c.phones.enumerated()), id: \.offset) { _, p in
                 let title = (p.label.isEmpty ? "" : p.label + "  ") + Fmt.ltr(Fmt.phone(p.n))
                 Button(title) { if purpose == .call { central?.calls.dial(p.n) } else { openRoute(.chat(Chat(thread: nil, addr: p.n))) } }
             }
         }
         .onAppear { central?.wantPhoto(c) }
+        .onChange(of: c.photo) { central?.wantPhoto(c) }
     }
 
     private func pick(_ purpose: Purpose, _ c: Contact) {

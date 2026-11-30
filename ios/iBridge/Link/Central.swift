@@ -72,6 +72,7 @@ final class Central: NSObject {
         store.onMorePages = { [weak self] kind, cursor in self?.send(["t": "sync", "kind": kind, "cursor": cursor ?? NSNull(), "limit": 200]) }
         store.onOutbox = { [weak self] in self?.flush() }
         store.photos.send = { [weak self] m in self?.send(m) ?? false }
+        store.photos.isIdle = { [weak self] in self?.photosIdle ?? false }
         store.photos.waitsForCall = { [weak self] in self?.store.syncPaused ?? false }
         store.photos.onFree = { [weak self] in self?.pumpPhotos() }
     }
@@ -136,12 +137,14 @@ final class Central: NSObject {
     private var starsSent: [String: Bool] = [:]
 
     /// Photos use the link only when it has nothing better to do.
-    private func pumpPhotos() {
-        store.photos.pump(idle: store.link == .linked && handshake?.isLive == true && store.syncing.isEmpty && !store.syncPaused)
+    private func pumpPhotos() { store.photos.pump(idle: photosIdle) }
+
+    private var photosIdle: Bool {
+        store.link == .linked && handshake?.isLive == true && store.syncing.isEmpty && !store.syncPaused
     }
 
     func wantPhoto(_ c: Contact) {
-        store.photos.first(c)
+        store.photos.open(c)
         pumpPhotos()
     }
 
@@ -152,6 +155,7 @@ final class Central: NSObject {
 
     /// Full contacts sync from `null`. Two at once would interleave their pages, so a second ask waits for the first.
     func refreshContacts() {
+        store.contactsDue = true
         if store.syncing.contains("contacts") { contactsAgain = true; return }
         guard send(["t": "sync", "kind": "contacts", "cursor": NSNull(), "limit": 200]) else { return }
         store.cursors["contacts"] = nil
@@ -367,8 +371,8 @@ final class Central: NSObject {
                     store.syncing.insert(kind)
                     send(["t": "sync", "kind": kind, "cursor": store.cursors[kind] ?? NSNull(), "limit": 200])
                 }
-                // A contacts cursor is only there mid-sync: one cut off by the last link starts over.
-                if store.contacts.isEmpty || store.contactsVersion < 1 || store.cursors["contacts"] != nil { refreshContacts() }
+                // A contacts sync cut off by the last link starts over.
+                if store.contacts.isEmpty || store.contactsVersion < 1 || store.contactsDue { refreshContacts() }
                 store.planPhotos()
                 flush()
                 calls.linkLive()
@@ -387,6 +391,7 @@ final class Central: NSObject {
             case .audio(let plain):
                 if plain.first == 0, let bench { bench.received(plain) } else { calls.receiveAudio(plain) }
             case .message(let m):
+                if m.str("t") == "starred", let id = m.str("id") { starsSent[id] = nil } // a later star is sent again, the same one too
                 let contactsNowAllowed = m.str("t") == "status"
                     && (m["perms"] as? [String: Any])?["contacts"] as? Bool == true
                     && store.status?.perms["contacts"] == false

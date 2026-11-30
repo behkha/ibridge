@@ -111,7 +111,7 @@ class BridgeService : Service() {
         unregisterReceiver(stateReceiver)
         gatt.stop()
         observerThread.quitSafely()
-        photoReader.shutdownNow()
+        contactsWorker.shutdownNow()
         super.onDestroy()
     }
 
@@ -309,14 +309,17 @@ class BridgeService : Service() {
 
     /** The iPhone's own star needs no contacts re-sync: the version it was told about moves along with the write. */
     private fun setStar(m: JSONObject) {
-        val id = m.optString("id").toLongOrNull()
-        val known = away.getInt("contacts_sig", 0) == phone.contactsSignature()
-        val ok = id != null && phone.setStar(id, m.optBoolean("on"))
-        if (ok && known) away.edit().putInt("contacts_sig", phone.contactsSignature()).apply()
-        push(JSONObject().put("t", "starred").put("id", m.optString("id")).put("on", m.optBoolean("on")).put("ok", ok))
+        contactsWorker.execute { // not on the GATT thread, which may carry a call's sound
+            val id = m.optString("id").toLongOrNull()
+            val known = away.getInt("contacts_sig", 0) == phone.contactsSignature()
+            val ok = id != null && phone.setStar(id, m.optBoolean("on"))
+            if (ok && known) away.edit().putInt("contacts_sig", phone.contactsSignature()).apply()
+            gatt.post { push(JSONObject().put("t", "starred").put("id", m.optString("id")).put("on", m.optBoolean("on")).put("ok", ok)) }
+        }
     }
 
-    private val photoReader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /** Reads photos and writes stars, in order. */
+    private val contactsWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     /** The photo being sent in parts, and what it is of. Photo thread only. */
     private var photoBytes: Pair<String, ByteArray?>? = null
     /** A part asked for while a call rings or is relayed: it would hold up the sound, as a page would. */
@@ -327,7 +330,8 @@ class BridgeService : Service() {
         if (relay.active || ringMsg != null) { heldPhoto = m; return }
         val (id, key, size) = listOf("id", "key", "size").map { m.optString(it) }
         val part = m.optInt("part")
-        photoReader.execute {
+        val asked = gatt.engine
+        contactsWorker.execute {
             val what = "$id $key $size"
             if (photoBytes?.first != what || part == 0) photoBytes = what to id.toLongOrNull()?.let { phone.photo(it, key, size == "l") }
             val bytes = photoBytes?.second
@@ -336,7 +340,7 @@ class BridgeService : Service() {
             if (bytes == null || from !in bytes.indices) answer.put("none", true)
             else answer.put("part", part).put("parts", (bytes.size + PHOTO_PART - 1) / PHOTO_PART)
                 .put("data", android.util.Base64.encodeToString(bytes, from, minOf(PHOTO_PART, bytes.size - from), android.util.Base64.NO_WRAP))
-            gatt.post { if (relay.active || ringMsg != null) heldPhoto = m else push(answer) }
+            gatt.post { if (gatt.engine !== asked) Unit else if (relay.active || ringMsg != null) heldPhoto = m else push(answer) }
         }
     }
 
@@ -482,9 +486,13 @@ class BridgeService : Service() {
         }
     }
 
-    private fun checkContacts() {
-        if (!phone.has(Manifest.permission.READ_CONTACTS)) return
+    private fun checkContacts() = contactsWorker.execute {
+        if (!phone.has(Manifest.permission.READ_CONTACTS)) return@execute
         val sig = phone.contactsSignature()
+        gatt.post { contactsSeen(sig) }
+    }
+
+    private fun contactsSeen(sig: Int) {
         if (sig == away.getInt("contacts_sig", 0)) return
         phone.forgetNames() // a number that had no name may have one now
         val sent = push(JSONObject().put("t", "contacts.changed"))
