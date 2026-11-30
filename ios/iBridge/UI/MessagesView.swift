@@ -4,7 +4,7 @@ struct MessagesView: View {
     @Environment(Store.self) private var store
     var onPill: () -> Void
     @State private var query = ""
-    @State private var path: [Chat] = []
+    @State private var path: [Route] = []
 
     private var rows: [ThreadRow] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -24,8 +24,12 @@ struct MessagesView: View {
                 List {
                     ForEach(rows) { row in
                         let pin = Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
-                        Button { path = [Chat(thread: row.id, addr: row.addr)] } label: { ThreadCell(row: row) }
+                        Button { path = [.chat(Chat(thread: row.id, addr: row.addr))] } label: { ThreadCell(row: row) }
                             .buttonStyle(.plain)
+                            .overlay(alignment: .topLeading) {
+                                PhotoTap(contact: store.contact(for: row.addr), size: 48) { path = [$0] }
+                                    .padding(.leading, 16).padding(.top, Font.isPersian ? 8 : 10)
+                            }
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden) // the cell draws its own
                             .listRowBackground(row.pinned ? Palette.codeBg : Color.white)
@@ -42,10 +46,10 @@ struct MessagesView: View {
             .background(Color.white)
             .navigationTitle("Messages") // the back button's label in a conversation
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Chat.self) { ConversationView(chat: $0) }
+            .routes($path)
         }
         .onAppear {
-            if let t = store.demoThread, path.isEmpty, let row = store.threads.first(where: { $0.id == t }) { path = [Chat(thread: t, addr: row.addr)] }
+            if let t = store.demoThread, path.isEmpty, let row = store.threads.first(where: { $0.id == t }) { path = [.chat(Chat(thread: t, addr: row.addr))] }
         }
     }
 }
@@ -56,7 +60,7 @@ private struct ThreadCell: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Avatar(title: Fmt.digits(row.title), tint: store.tintColor(for: row.addr, title: row.title))
+            Avatar(title: Fmt.digits(row.title), tint: store.tintColor(for: row.addr, title: row.title), image: store.photos.image(store.contact(for: row.addr)))
             VStack(alignment: .leading, spacing: Font.isPersian ? 0 : 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(row.title == row.addr ? Fmt.ltr(Fmt.phone(row.title)) : Fmt.digits(row.title)).font(.app(Font.isPersian ? 16 : 17, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
@@ -113,6 +117,7 @@ struct ConversationView: View {
         let sims = store.status?.sims.count ?? 0
         let sim = items.last.flatMap { $0.sim > 0 ? $0.sim : nil } ?? store.status?.sims.first?.sim // 0: a queued text on the default SIM
         VStack(spacing: 0) {
+            titleLines(title, addr)
             if case .outOfReach(let since) = store.link {
                 OutOfReachStrip(name: store.peerName, since: since,
                                 message: "\(Fmt.isolate(store.peerName)) is out of reach since \(Fmt.time(since)). Texts arrive when it’s back.")
@@ -162,14 +167,13 @@ struct ConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 2) {
-                    Text(title == Fmt.phone(addr) ? Fmt.ltr(title) : Fmt.digits(title)).font(.app(16, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                    if title != Fmt.phone(addr) {
-                        Text(Fmt.phone(addr, localDigits: false)).font(.app(12)).foregroundStyle(Palette.secondary)
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
+                let contact = store.contact(for: addr)
+                let avatar = Avatar(title: Fmt.digits(title), tint: store.tintColor(for: addr, title: title), size: 38, image: store.photos.image(contact))
+                if let contact {
+                    NavigationLink(value: Route.contact(contact.id)) { avatar }.buttonStyle(.plain).accessibilityLabel(contact.name)
+                } else {
+                    avatar
                 }
-                .accessibilityElement(children: .combine)
             }
         }
         .toolbar(.visible, for: .navigationBar)
@@ -180,6 +184,24 @@ struct ConversationView: View {
         .onChange(of: items.last?.id) { seen(thread) }
         .onChange(of: scenePhase) { seen(thread) }
         .onDisappear { if store.openThread == thread { store.openThread = nil } }
+    }
+
+    /// Name and number under the photo in the bar; both open the contact, like the photo.
+    @ViewBuilder private func titleLines(_ title: String, _ addr: String) -> some View {
+        let lines = VStack(spacing: 2) {
+            Text(title == Fmt.phone(addr) ? Fmt.ltr(title) : Fmt.digits(title)).font(.app(16, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            if title != Fmt.phone(addr) {
+                Text(Fmt.phone(addr, localDigits: false)).font(.app(12)).foregroundStyle(Palette.secondary)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+        .padding(.horizontal, 60).padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
+        if let contact = store.contact(for: addr) {
+            NavigationLink(value: Route.contact(contact.id)) { lines }.buttonStyle(.plain)
+        } else {
+            lines
+        }
     }
 
     private func seen(_ thread: String?) {

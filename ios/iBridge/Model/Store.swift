@@ -12,7 +12,14 @@ final class Store {
     var status: PhoneStatus?
     var messages: [String: SMS] = [:]
     var calls: [String: Call] = [:]
-    var contacts: [Contact] = []
+    var contacts: [Contact] = [] { didSet { byDigits = nil } }
+    /// Contact by the last 9 digits of its numbers; rebuilt when contacts change.
+    @ObservationIgnored private var byDigits: [String: Int]?
+    let photos = Photos()
+    /// Stars set here that Android has not answered yet.
+    var pendingStars: [String: Bool] = [:]
+    /// 1: synced with stars and photo keys. An older list is fetched once more.
+    var contactsVersion = 0
     var latestCode: OneTimeCode?
     var ringing: (id: String, addr: String, name: String?)?
     var pairingError: String?
@@ -58,6 +65,8 @@ final class Store {
     var isDemo = false
     /// Demo only: the conversation to open on launch.
     var demoThread: String?
+    /// Demo only: the contact page to open on launch.
+    var demoContact: String?
     /// Demo only: the number on the keypad.
     var demoNumber: String?
 
@@ -145,9 +154,44 @@ final class Store {
     }
 
     func contactName(for addr: String) -> String? {
-        let digits = addr.filter(\.isNumber).suffix(9)
+        contact(for: addr)?.name
+    }
+
+    func contact(for addr: String) -> Contact? {
+        let digits = String(addr.filter(\.isNumber).suffix(9))
         guard digits.count >= 6 else { return nil }
-        return contacts.first { $0.phones.contains { $0.n.filter(\.isNumber).hasSuffix(digits) } }?.name
+        let all = contacts
+        if digits.count < 9 { return all.first { $0.phones.contains { $0.n.filter(\.isNumber).hasSuffix(digits) } } }
+        if byDigits == nil {
+            var index: [String: Int] = [:]
+            for (i, c) in all.enumerated() {
+                for p in c.phones {
+                    let d = String(p.n.filter(\.isNumber).suffix(9))
+                    if index[d] == nil { index[d] = i }
+                }
+            }
+            byDigits = index
+        }
+        return byDigits?[digits].map { all[$0] }
+    }
+
+    func isFavorite(_ c: Contact) -> Bool { pendingStars[c.id] ?? c.star ?? false }
+
+    var favorites: [Contact] {
+        contacts.filter(isFavorite).sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+    }
+
+    /// Shown at once; Android's star follows over the outbox (PROTOCOL.md "Favorites and photos").
+    func toggleStar(_ c: Contact) {
+        pendingStars[c.id] = !isFavorite(c)
+        save()
+        onOutbox?()
+    }
+
+    /// What to fetch photos of: favorites, then everyone, recent conversations first.
+    func planPhotos() {
+        let recent = threads.prefix(50).compactMap { contact(for: $0.addr) }
+        photos.plan(favorites: favorites, everyone: recent + contacts)
     }
 
     func tint(for addr: String) -> Int {
@@ -185,6 +229,14 @@ final class Store {
             let ids = m["ids"] as? [String] ?? []
             ids.forEach { calls[$0] = nil }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids.map { "missed-\($0)" })
+        case "starred":
+            guard let id = m.str("id"), let on = m.bool("on"), pendingStars[id] == on else { break }
+            pendingStars[id] = nil
+            if m.bool("ok") == true {
+                if let i = contacts.firstIndex(where: { $0.id == id }) { contacts[i].star = on }
+            } else {
+                alert = String(localized: "The favorite wasn’t saved. Allow contacts for iBridge on the Android phone and try again.")
+            }
         case "call.ring":
             if let id = m.str("call"), let addr = m.str("addr") {
                 ringing = (id, addr, m.str("name"))
@@ -296,7 +348,12 @@ final class Store {
             // Collected apart and swapped in at the end: a sync cut off by a dropped link leaves the old list whole.
             let fresh = items.compactMap(Contact.init)
             incomingContacts = (cursors["contacts"] == nil ? [] : incomingContacts) + fresh
-            if !(m.bool("more") ?? false) { contacts = incomingContacts; incomingContacts = [] }
+            if !(m.bool("more") ?? false) {
+                contacts = incomingContacts; incomingContacts = []
+                contactsVersion = 1
+                photos.prune(contacts)
+                planPhotos()
+            }
         default: return
         }
         track(kind, items.count, m)
@@ -354,8 +411,9 @@ final class Store {
     func adopt(_ p: PairedPeer) {
         peer = p
         if dataOwner != p.publicKey {
-            messages = [:]; calls = [:]; contacts = []; cursors = [:]; latestCode = nil; tints = [:]; outbox = []; pendingRead = []
+            messages = [:]; calls = [:]; contacts = []; cursors = [:]; latestCode = nil; tints = [:]; outbox = []; pendingRead = []; pendingStars = [:]; contactsVersion = 0
             pinnedChats = []; pinnedTexts = [:]
+            photos.prune([])
             endRuns()
             audioState = "setup"
             dataOwner = p.publicKey
@@ -369,6 +427,7 @@ final class Store {
         endRuns()
         outbox = [] // never send these through a phone paired later
         pendingRead = []
+        pendingStars = [:]
         peer = nil
         link = .unpaired
         status = nil
@@ -386,6 +445,8 @@ final class Store {
         var runs: [String: SyncRun]?
         var pinnedChats: [PinnedChat]?
         var pinnedTexts: [String: Date]?
+        var stars: [String: Bool]?
+        var contactsVersion: Int?
     }
 
     private static var file: URL {
@@ -395,6 +456,7 @@ final class Store {
     }
 
     func load() {
+        photos.load()
         peer = PeerStore.load()
         link = peer == nil ? .unpaired : .connecting
         guard let data = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: data) else { return }
@@ -409,6 +471,8 @@ final class Store {
         pendingRead = Set(s.read ?? [])
         pinnedChats = s.pinnedChats ?? []
         pinnedTexts = s.pinnedTexts ?? [:]
+        pendingStars = s.stars ?? [:]
+        contactsVersion = s.contactsVersion ?? 0
         runs = s.runs ?? [:]
         showRuns()
     }
@@ -417,7 +481,7 @@ final class Store {
         guard !isDemo else { return }
         let s = Saved(messages: Array(messages.values), calls: Array(calls.values), contacts: contacts, code: latestCode, tints: tints, cursors: cursors, owner: dataOwner,
                       outbox: outbox, read: Array(pendingRead), runs: runs,
-                      pinnedChats: pinnedChats, pinnedTexts: pinnedTexts)
+                      pinnedChats: pinnedChats, pinnedTexts: pinnedTexts, stars: pendingStars, contactsVersion: contactsVersion)
         try? JSONEncoder().encode(s).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

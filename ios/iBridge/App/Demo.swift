@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// Launch arguments `-demo <scenario>` fill the store with the mockups' content, for CI screenshots.
 /// Scenarios: messages, calls, calls-offline, conversation, keypad, keypad-text, contacts, settings, pairing, pairing-code.
@@ -11,6 +11,22 @@ enum Demo {
         guard let name = UserDefaults.standard.string(forKey: "demo") else { return nil }
         let tabs = ["calls": 1, "keypad": 2, "contacts": 3, "settings": 4]
         return Scenario(name: name, tab: tabs.first { name.hasPrefix($0.key) }?.value ?? 0)
+    }
+
+    /// A drawn stand-in for a contact photo: a figure on a gradient.
+    private static func portrait(_ hue: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 720, height: 720)).image { r in
+            let c = r.cgContext
+            let colors = [UIColor(hue: hue, saturation: 0.45, brightness: 0.95, alpha: 1).cgColor, UIColor(hue: hue, saturation: 0.7, brightness: 0.45, alpha: 1).cgColor]
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil) {
+                c.drawLinearGradient(g, start: .zero, end: CGPoint(x: 720, y: 720), options: [])
+            }
+            UIColor(hue: hue, saturation: 0.25, brightness: 0.25, alpha: 1).setFill()
+            c.fillEllipse(in: CGRect(x: 110, y: 500, width: 500, height: 440))
+            c.fillEllipse(in: CGRect(x: 225, y: 150, width: 270, height: 300))
+            UIColor(hue: 0.07, saturation: 0.35, brightness: 0.88, alpha: 1).setFill()
+            c.fillEllipse(in: CGRect(x: 255, y: 210, width: 210, height: 270))
+        }
     }
 
     @MainActor
@@ -108,6 +124,12 @@ enum Demo {
             store.inCall = s.name == "sync-paused"
         }
         if s.name == "pins-chat" { store.demoThread = "+989121110001" }
+        // contacts (posters), contacts-page, contacts-plain: photos are drawn here, no real faces.
+        store.photos.demo = Dictionary(uniqueKeysWithValues: [(0, 0.06), (1, 0.5), (2, 0.02), (3, 0.58), (5, 0.72), (6, 0.9)].map { i, hue in ("c\(i)", portrait(hue)) }
+            .filter { id, _ in store.contacts.contains { $0.id == id } })
+        if !s.name.hasPrefix("contacts-none") { for i in [0, 1, 2, 4] where i < store.contacts.count { store.contacts[i].star = true } }
+        if s.name == "contacts-page" { store.demoContact = "c0" }
+        if s.name == "contacts-plain" { store.demoContact = "c4" }
         if s.name == "conversation" { store.demoThread = "+989121110001" }
         store.audioState = s.name == "settings" || s.name == "keypad-text" ? "setup" : "ready"
         if s.name.hasPrefix("keypad") { store.demoNumber = "09121110001" }

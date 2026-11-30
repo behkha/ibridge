@@ -9,7 +9,7 @@ struct KeypadView: View {
     @Environment(\.central) private var central
     var onPill: () -> Void
     @State private var number = ""
-    @State private var path: [Chat] = []
+    @State private var path: [Route] = []
     private let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "0", "⌫"]
     private let letters = ["2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ", "0": "+"]
 
@@ -42,7 +42,7 @@ struct KeypadView: View {
             .background(Color.white)
             .navigationTitle("Keypad")
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Chat.self) { ConversationView(chat: $0) }
+            .routes($path)
             .onAppear { if let n = store.demoNumber, number.isEmpty { number = n } }
         }
     }
@@ -83,7 +83,7 @@ struct KeypadView: View {
         .padding(.top, 22)
     }
 
-    private func open() { if number.count >= 3 { path = [Chat(thread: nil, addr: number)] } }
+    private func open() { if number.count >= 3 { path = [.chat(Chat(thread: nil, addr: number))] } }
 
     @ViewBuilder private func key(_ k: String) -> some View {
         if k == "⌫" {
@@ -110,13 +110,13 @@ struct KeypadView: View {
     }
 }
 
-/// Quick text: recent people on top; a row opens the conversation (a picker when there are several numbers).
+/// Quick text: favorites on top; a row opens the conversation (a picker when there are several numbers).
 struct ContactsView: View {
     @Environment(Store.self) private var store
     @Environment(\.central) private var central
     var onPill: () -> Void
     @State private var query = ""
-    @State private var path: [Chat] = []
+    @State private var path: [Route] = []
     @State private var picking: Contact?
 
     private var rows: [Contact] {
@@ -125,32 +125,29 @@ struct ContactsView: View {
         return q.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.phones.contains { $0.n.contains(q) } }
     }
 
-    /// The five most recent named conversations.
-    private var recents: [ThreadRow] {
-        Array(store.threads.filter { store.contactName(for: $0.addr) != nil || $0.last.name != nil }.prefix(5))
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 TabHeader(title: "Contacts", onPill: onPill) { SearchField(text: $query) }
                 List {
-                    if query.isEmpty && !recents.isEmpty {
-                        HStack(alignment: .top, spacing: 10) {
-                            ForEach(recents) { r in
-                                Button { path = [Chat(thread: r.id, addr: r.addr)] } label: {
-                                    VStack(spacing: 6) {
-                                        Avatar(title: r.title, tint: store.tintColor(for: r.addr, title: r.title), size: 52)
-                                        Text(Fmt.firstName(r.title))
-                                            .font(.app(13)).foregroundStyle(Palette.ink).lineLimit(1)
+                    let favorites = query.isEmpty ? store.favorites : []
+                    if !favorites.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(favorites) { c in
+                                    Button { path = [.contact(c.id)] } label: {
+                                        VStack(spacing: 6) {
+                                            Poster(contact: c)
+                                            Text(Fmt.firstName(c.name)).font(.app(13)).foregroundStyle(Palette.ink).lineLimit(1)
+                                        }
+                                        .frame(width: 80)
                                     }
-                                    .frame(width: 60)
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(c.name)
                                 }
-                                .buttonStyle(.plain)
                             }
-                            Spacer(minLength: 0)
+                            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
                         }
-                        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12)
                         .listRowInsets(EdgeInsets())
                         .listRowSeparatorTint(Palette.separator)
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
@@ -159,6 +156,7 @@ struct ContactsView: View {
                     ForEach(rows) { c in
                         Button { open(c) } label: { ContactRow(contact: c) }
                             .buttonStyle(.plain)
+                            .overlay(alignment: .leading) { PhotoTap(contact: c, size: 40) { path = [$0] } }
                             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                             .listRowSeparatorTint(Palette.separator)
                             .alignmentGuide(.listRowSeparatorLeading) { _ in 52 }
@@ -170,18 +168,19 @@ struct ContactsView: View {
             .background(Color.white)
             .navigationTitle("Contacts")
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Chat.self) { ConversationView(chat: $0) }
+            .routes($path)
+            .onAppear { if let id = store.demoContact, path.isEmpty { path = [.contact(id)] } }
             .confirmationDialog(picking?.name ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible) {
                 ForEach(picking?.phones ?? [], id: \.n) { p in
                     let title = (p.label.isEmpty ? "" : p.label + "  ") + Fmt.ltr(Fmt.phone(p.n))
-                    Button(title) { path = [Chat(thread: nil, addr: p.n)] }
+                    Button(title) { path = [.chat(Chat(thread: nil, addr: p.n))] }
                 }
             }
         }
     }
 
     private func open(_ c: Contact) {
-        if c.phones.count > 1 { picking = c } else if let p = c.phones.first { path = [Chat(thread: nil, addr: p.n)] }
+        if c.phones.count > 1 { picking = c } else if let p = c.phones.first { path = [.chat(Chat(thread: nil, addr: p.n))] }
     }
 }
 
@@ -192,7 +191,7 @@ private struct ContactRow: View {
     var body: some View {
         let c = contact
         HStack(spacing: 12) {
-            Avatar(title: c.name, tint: store.tintColor(for: c.phones.first?.n ?? c.id, title: c.name), size: 40)
+            Avatar(title: c.name, tint: store.tintColor(for: c.phones.first?.n ?? c.id, title: c.name), size: 40, image: store.photos.image(c))
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.name).font(.app(17, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 if let p = c.phones.first {

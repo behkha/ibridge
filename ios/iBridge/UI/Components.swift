@@ -217,19 +217,23 @@ struct Avatar: View {
     var title: String
     var tint: Color
     var size: CGFloat = 48
+    var image: UIImage?
 
     var body: some View {
         let initials = Fmt.initials(title)
         Group {
-            if initials.isEmpty {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if initials.isEmpty {
                 Image(systemName: "person.fill").font(.system(size: size * 0.42))
             } else {
-                Text(initials).font(.app(18, .semibold))
+                Text(initials).font(.app(size < 40 ? 15 : 18, .semibold))
             }
         }
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(tint, in: Circle())
+            .background(tint)
+            .clipShape(Circle())
             .accessibilityHidden(true)
     }
 }

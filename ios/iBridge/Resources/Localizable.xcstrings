@@ -860,6 +860,26 @@
           }
         }
       }
+    },
+    "Favorite": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "علاقه‌مندی"
+          }
+        }
+      }
+    },
+    "The favorite wasn’t saved. Allow contacts for iBridge on the Android phone and try again.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "علاقه‌مندی ذخیره نشد. در گوشی اندروید دسترسی مخاطبین را به iBridge بدهید و دوباره امتحان کنید."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

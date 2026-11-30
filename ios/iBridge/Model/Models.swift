@@ -45,6 +45,9 @@ struct Contact: Codable, Identifiable, Equatable {
     var id: String
     var name: String
     var phones: [Phone]
+    /// Android's favorite star, and a key that changes with the photo (nil: none).
+    var star: Bool?
+    var photo: String?
 }
 
 struct OneTimeCode: Codable, Equatable {
@@ -118,7 +121,7 @@ extension Contact {
     init?(_ d: [String: Any]) {
         guard let id = d.str("id") else { return nil }
         let phones = (d["phones"] as? [[String: Any]] ?? []).map { Phone(n: $0.str("n") ?? "", label: $0.str("label") ?? "") }
-        self.init(id: id, name: d.str("name") ?? "", phones: phones)
+        self.init(id: id, name: d.str("name") ?? "", phones: phones, star: d.bool("star"), photo: d.str("photo"))
     }
 }
 

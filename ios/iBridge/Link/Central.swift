@@ -71,6 +71,9 @@ final class Central: NSObject {
         }
         store.onMorePages = { [weak self] kind, cursor in self?.send(["t": "sync", "kind": kind, "cursor": cursor ?? NSNull(), "limit": 200]) }
         store.onOutbox = { [weak self] in self?.flush() }
+        store.photos.send = { [weak self] m in self?.send(m) ?? false }
+        store.photos.waitsForCall = { [weak self] in self?.store.syncPaused ?? false }
+        store.photos.onFree = { [weak self] in self?.pumpPhotos() }
     }
 
     // MARK: public
@@ -122,7 +125,24 @@ final class Central: NSObject {
             }
             store.pendingRead = []
         }
+        for (id, on) in store.pendingStars where starsSent[id] != on {
+            guard send(["t": "star", "id": id, "on": on]) else { return }
+            starsSent[id] = on
+        }
         store.save()
+    }
+
+    /// Stars written to this link; one still unanswered goes again on the next.
+    private var starsSent: [String: Bool] = [:]
+
+    /// Photos use the link only when it has nothing better to do.
+    private func pumpPhotos() {
+        store.photos.pump(idle: store.link == .linked && handshake?.isLive == true && store.syncing.isEmpty && !store.syncPaused)
+    }
+
+    func wantPhoto(_ c: Contact) {
+        store.photos.first(c)
+        pumpPhotos()
     }
 
     func declineCall(_ id: String) { send(["t": "call.decline", "call": id]) }
@@ -245,6 +265,8 @@ final class Central: NSObject {
 
     private func reset() {
         store.session = nil
+        starsSent = [:]
+        store.photos.linkLost()
         store.syncing = [] // pages of a dropped session never arrive
         contactsAgain = false
         pingSentAt = nil
@@ -346,7 +368,8 @@ final class Central: NSObject {
                     send(["t": "sync", "kind": kind, "cursor": store.cursors[kind] ?? NSNull(), "limit": 200])
                 }
                 // A contacts cursor is only there mid-sync: one cut off by the last link starts over.
-                if store.contacts.isEmpty || store.cursors["contacts"] != nil { refreshContacts() }
+                if store.contacts.isEmpty || store.contactsVersion < 1 || store.cursors["contacts"] != nil { refreshContacts() }
+                store.planPhotos()
                 flush()
                 calls.linkLive()
                 if benchOnLive { benchOnLive = false; startBench() } // launch argument `-bench YES`
@@ -356,8 +379,11 @@ final class Central: NSObject {
                 pingSentAt = nil
             case .message(let m) where m.str("t") == "bench.done":
                 bench?.androidDone(m)
+            case .message(let m) where m.str("t") == "photo":
+                store.photos.received(m)
+                pumpPhotos()
             case .message(let m) where calls.handle(m):
-                break // a call CallKit shows: no phase-1 alert
+                pumpPhotos() // a call CallKit shows: no phase-1 alert
             case .audio(let plain):
                 if plain.first == 0, let bench { bench.received(plain) } else { calls.receiveAudio(plain) }
             case .message(let m):
@@ -371,6 +397,7 @@ final class Central: NSObject {
                     refreshContacts()
                 }
                 if m.str("t") == "unpair" { lastKnown = nil }
+                pumpPhotos()
             }
         }
     }

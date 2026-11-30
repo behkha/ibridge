@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Boots an iPhone Simulator, installs the built app and screenshots the demo scenarios
-# that match the mockups (Main, A-Calls, A-Persian, and the second-round screens). Usage: ios-screenshots.sh <app> <out-dir>
+# that match the mockups (Main, A-Calls, A-Persian, and the second- and third-round screens). Usage: ios-screenshots.sh <app> <out-dir>
 set -euo pipefail
 APP="$1"; OUT="$2"; mkdir -p "$OUT"
 UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -32,3 +32,9 @@ shot Settings -demo settings -AppleLanguages "(en)" -AppleLocale en_US
 shot Settings-fa -demo settings -AppleLanguages "(fa)" -AppleLocale fa_IR
 shot Pairing -demo pairing -AppleLanguages "(en)" -AppleLocale en_US
 shot Pairing-code -demo pairing-code -AppleLanguages "(en)" -AppleLocale en_US
+for s in pins pins-chat sync sync-paused sync-offline settings-sync contacts-page contacts-plain; do
+  shot "F3-$s" -demo "$s" -AppleLanguages "(en)" -AppleLocale en_US
+done
+for s in pins sync settings-sync contacts contacts-page; do
+  shot "F3-$s-fa" -demo "$s" -AppleLanguages "(fa)" -AppleLocale fa_IR
+done
