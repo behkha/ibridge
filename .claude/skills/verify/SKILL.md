@@ -16,7 +16,7 @@ A=~/Library/Android/sdk/platform-tools/adb
 cd tools/interop
 swiftc -O -o build/ios-side ../../ios/iBridge/Core/*.swift main.swift
 ../../android/gradlew -p . installDist -q
-./run.py          # 5 scenarios must print PASS; add -v for both sides' logs
+./run.py          # 6 scenarios must print PASS; add -v for both sides' logs
 ```
 Runs the app's real Kotlin `LinkEngine` (JVM, software key) against the real Swift `Handshake` over pipes at a 23-byte MTU.
 
@@ -57,8 +57,12 @@ $A shell dumpsys bluetooth_manager | grep -A1 mAdvertisingServiceUuids          
 - Live tuning for latency tests (DUMP-only): `$A shell am broadcast -a app.ibridge.AUDIO_TUNE -n app.ibridge.android/app.ibridge.service.HelperCommandReceiver --ei trackFrames 320 --ei upPrime 2 --ei upSpare 1 --ez link true --ei jitterStart 2 --ei jitterSpare 1 --ei ioMs 5` (any subset; helper values last until it restarts, the iPhone's until the app restarts). trackFrames 160 starves the call (underruns every write).
 - Mid-call helper death: `$A shell 'kill -9 $(pgrep -f "^ibridge_call")'` (without `-9` the helper says goodbye and the call ends; `pkill -f` inside a longer `adb shell` line also kills that shell, so loop on the Mac), or unplug USB (adbd restarts ~3 s later; a replug does not). Expect `audio helper gone; waiting up to 20 s`, `starting the helper (helper gone)`, `new audio helper; resuming the relay (true)`, `audio flowing again`, and the Galaxy's mic and volume as before once the call ends. After replugging, read the log with `logcat -d`. Never tap "Revoke USB debugging authorizations": it unpairs iBridge's Wireless debugging too.
 - Bench: hold the Settings phone card on the iPhone for 2 s (or launch with `-bench YES`); iPhone logs `bench A→I: 500/500 records in … ms`, Android logs the reverse.
-- Interop (§1) includes a bench scenario with AUDIO records both ways: 5 scenarios must PASS.
+- Interop (§1) includes a bench scenario with AUDIO records both ways, and one that compares a packed page with the plain one: 6 scenarios must PASS.
 - CI screenshots now also include `P2-calls` and `P2-keypad-text`. CI runs on any branch push, not only `main`.
+
+## 2d. History sync speed
+- Android logs one line per page: `page sms: 147 items, 39978 B, read 110 count 2 pack 4 ms, 9333 B sent in 95 ms` (JSON size, then the bytes on the link); the iPhone logs `page sms: … applied in N ms`. `link: MTU 517` must come before `central claimed the link`: at MTU 23 everything goes in 20-byte chunks, at 12 KB/s instead of 90.
+- Again without pairing again: `$A shell am broadcast -a app.ibridge.SYNC_AGAIN -n app.ibridge.android/app.ibridge.service.HelperCommandReceiver --el from 0` makes the iPhone fetch the texts after that sms id again (0: all). The iPhone must be live, with iBridge on screen for a fair number.
 
 ## 3. iOS (no Xcode here)
 Push to `main` of the public repo behkha/ibridge; `.github/workflows/build.yml` builds the Simulator app with XcodeGen and runs `scripts/ios-screenshots.sh` (Main, A-Calls, A-Persian, Conversation(-fa), Keypad, Contacts, Settings(-fa), Pairing(-code) via `-demo`). Runner macos-26 (Xcode 26, system Liquid Glass bars); compiler errors print in the Build step.

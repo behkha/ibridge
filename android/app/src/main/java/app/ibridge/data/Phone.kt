@@ -19,6 +19,7 @@ import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone as PhoneKind
 import android.provider.Telephony
+import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -52,17 +53,36 @@ class Phone(private val context: Context) {
     fun nameFor(addr: String): String? {
         if (addr.isBlank() || !has(Manifest.permission.READ_CONTACTS)) return null
         names[addr]?.let { return it.ifEmpty { null } }
-        val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(addr))
-        val name = runCatching {
-            resolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            }
-        }.getOrNull()
+        val name = if (mayBeContact(addr)) lookUp(addr) else null
         names[addr] = name ?: ""
         return name
     }
 
-    fun forgetNames() = names.clear()
+    private fun lookUp(addr: String): String? = runCatching {
+        val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(addr))
+        resolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull()
+
+    /** The last digits of every contact's number; null until read. A history has thousands of senders, and a [lookUp] takes 30 ms. */
+    @Volatile private var endings: Set<String>? = null
+
+    /** False only when no contact's number ends like [addr]: Android matches a number on at least its last 7 digits. */
+    private fun mayBeContact(addr: String): Boolean {
+        val ends = endings ?: runCatching {
+            resolver.query(PhoneKind.CONTENT_URI, arrayOf(PhoneKind.NUMBER), null, null, null)?.use { c ->
+                buildSet { while (c.moveToNext()) ending(c.getString(0).orEmpty()).let { e -> if (e.isNotEmpty()) add(e) } }
+            }
+        }.getOrNull()?.also { endings = it } ?: return true
+        val e = ending(addr)
+        return if (e.length == ENDING) e in ends || ends.any { it.length < ENDING && e.endsWith(it) } else ends.any { it.endsWith(e) }
+    }
+
+    /** Letters become keypad digits, as in Android's own matching. */
+    private fun ending(number: String) = PhoneNumberUtils.normalizeNumber(number).takeLast(ENDING)
+
+    fun forgetNames() { endings = null; names.clear() }
 
     // ---- SIM slots ----
 
@@ -114,15 +134,18 @@ class Phone(private val context: Context) {
             })
     }
 
-    /** Texts with `_id` above [afterId], oldest first. */
+    /**
+     * Texts with `_id` above [afterId], oldest first. The limit is in the sort order: the text store's provider, unlike
+     * the call log's, ignores [query]'s limit argument and would hand over every text still to come, for each page.
+     */
     fun smsAfter(afterId: Long, sinceTs: Long, limit: Int): List<JSONObject> {
         if (!has(Manifest.permission.READ_SMS)) return emptyList()
-        return query(
+        return resolver.query(
             Telephony.Sms.CONTENT_URI, smsCols,
             "${Telephony.Sms._ID} > ? AND ${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.TYPE} != ${Telephony.Sms.MESSAGE_TYPE_DRAFT}",
             arrayOf(afterId.toString(), sinceTs.toString()),
-            "${Telephony.Sms._ID} ASC", limit,
-        )?.use { c -> buildList { while (c.moveToNext()) add(smsItem(c)) } }.orEmpty()
+            "${Telephony.Sms._ID} ASC LIMIT $limit",
+        )?.use { c -> buildList { while (size < limit && c.moveToNext()) add(smsItem(c)) } }.orEmpty()
     }
 
     /** Texts still to come after [afterId]. */
@@ -381,6 +404,7 @@ class Phone(private val context: Context) {
     }
 
     companion object {
+        private const val ENDING = 5
         private val CODE_WORDS = Regex("(code|کد|رمز|pin|otp|password|passcode|verification)", RegexOption.IGNORE_CASE)
         private val DIGITS = Regex("(?<![0-9])[0-9]{4,8}(?![0-9])")
 

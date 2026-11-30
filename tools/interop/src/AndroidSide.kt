@@ -2,6 +2,7 @@ import app.ibridge.core.Deframer
 import app.ibridge.core.Framer
 import app.ibridge.core.LinkEngine
 import app.ibridge.core.P256
+import app.ibridge.core.Pack
 import app.ibridge.core.Pairing
 import app.ibridge.core.Peer
 import app.ibridge.core.PeerStore
@@ -47,10 +48,11 @@ fun main(args: Array<String>) {
             when (m.optString("t")) {
                 "hello" -> engine.sendMessage(JSONObject().put("t", "status").put("battery", 82).put("name", "Pixel 8a"))
                 "ping" -> engine.sendMessage(JSONObject().put("t", "pong").put("ts", 1))
-                "sync" -> engine.sendMessage(
-                    JSONObject().put("t", "page").put("kind", "sms").put("more", false).put("cursor", "9|0")
-                        .put("items", List(40) { JSONObject().put("id", "$it").put("addr", "+98912").put("body", "سلام ".repeat(30)).put("ts", 1) })
-                )
+                "sync" -> {
+                    val page = JSONObject().put("t", "page").put("kind", "sms").put("more", false).put("cursor", "9|0")
+                        .put("items", List(40) { JSONObject().put("id", "$it").put("addr", "+98912").put("body", "سلام $it \u0001\"\\ 😀 ".repeat(30)).put("ts", 1) })
+                    if (m.optBoolean("z")) send(engine.sealData(Pack.deflate(page.toString().toByteArray()))!!) else engine.sendMessage(page)
+                }
                 "bench" -> {
                     benchExpect = m.optInt("n"); benchGot = 0
                     repeat(benchExpect) { i ->

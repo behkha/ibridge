@@ -1,3 +1,4 @@
+import Compression
 import CoreBluetooth
 import Foundation
 
@@ -42,6 +43,23 @@ enum LinkError: Error, Equatable {
         case 7: self = .version
         default: self = .badPacket(reason)
         }
+    }
+}
+
+/// The packed form of a `DATA` plaintext (PROTOCOL.md 5.1): `0x01 || raw DEFLATE of the JSON`.
+enum Pack {
+    private static let deflated: UInt8 = 0x01
+    /// Far above any page: a record that unpacks to more is refused.
+    private static let limit = 1 << 18
+
+    /// The JSON of a plaintext, packed or not.
+    static func open(_ plain: Data) throws -> Data {
+        guard plain.first == deflated else { return plain }
+        let packed = [UInt8](plain.dropFirst())
+        var out = [UInt8](repeating: 0, count: limit)
+        let n = compression_decode_buffer(&out, limit, packed, packed.count, nil, COMPRESSION_ZLIB) // Apple's ZLIB is raw DEFLATE
+        guard n > 0, n < limit else { throw LinkError.badPacket("bad packed record") }
+        return Data(out[..<n])
     }
 }
 

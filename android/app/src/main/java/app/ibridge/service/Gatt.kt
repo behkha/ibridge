@@ -41,6 +41,8 @@ class Gatt(
     private val context: Context,
     private val newEngine: (send: (ByteArray) -> Unit, onLive: () -> Unit) -> LinkEngine,
     private val onDisconnected: () -> Unit,
+    /** True while a call rings or is relayed: no history page may start (PROTOCOL.md 8). */
+    private val holdPages: () -> Boolean,
 ) {
     /** Audio priority: a relayed call's frames pass through here every 20 ms. */
     private val worker = Executors.newSingleThreadScheduledExecutor { r ->
@@ -65,10 +67,19 @@ class Gatt(
     private var device: BluetoothDevice? = null
     private var subscribed = false
     private var mtu = 23
+    /** The MTU of every link, by address: the iPhone agrees on one as soon as it connects, before it takes the slot. */
+    private val mtus = HashMap<String, Int>()
     private var deframer = Deframer()
     private var framer = Framer()
     /** Whole packets waiting; split into chunks only when they start, so an `AUDIO` packet can go first (PROTOCOL.md 2). */
     private val outbox = ArrayDeque<ByteArray>()
+    /** One history page: the `sync` it answers, its plaintext, and what the log says about it. */
+    class Page(val request: org.json.JSONObject, val plain: ByteArray, val what: String)
+
+    /** Pages waiting, sealed only when they start: every other message goes first, and [takePages] can take them back. */
+    private val pages = ArrayDeque<Page>()
+    /** The page on the link and when it started, for the log. */
+    private var pageOnLink: Pair<Page, Long>? = null
     /** Plain `AUDIO` frames waiting, at most [AUDIO_QUEUE]; sealed when they start, so dropped ones use no counter. */
     private val audioOut = ArrayDeque<ByteArray>()
     /** When each of [audioOut] was queued (nanoTime), for [audioWait]. */
@@ -146,6 +157,7 @@ class Gatt(
         device?.let { server?.cancelConnection(it) }
         server?.close()
         server = null
+        mtus.clear()
         resetConnection()
     }
 
@@ -189,6 +201,16 @@ class Gatt(
         pump()
     }
 
+    /** Queues one history page behind everything else. Call on [worker]. */
+    fun sendPage(p: Page) {
+        if (device == null) return
+        pages.add(p)
+        pump()
+    }
+
+    /** Takes back the pages that have not started, as the requests they answer. Call on [worker]. */
+    fun takePages(): List<org.json.JSONObject> = pages.map { it.request }.also { pages.clear() }
+
     /** Queues one `AUDIO` plaintext ahead of other packets; keeps the newest [AUDIO_QUEUE]. Call on [worker]. */
     fun sendAudio(plain: ByteArray) {
         if (device == null || engine?.isLive != true) return
@@ -205,13 +227,20 @@ class Gatt(
         val queued = audioOut.poll()?.also { audioWait.add(audioAt.poll()!!) }
         val audio = queued ?: audioSource?.invoke()
         if (audio != null && e != null) e.sealAudio(audio)?.let { if (queued != null) audioNotifiedAt = System.nanoTime(); return it }
-        return outbox.poll()
+        outbox.poll()?.let { return it }
+        if (holdPages()) return null
+        while (true) {
+            val page = pages.poll() ?: return null
+            val packet = e?.sealData(page.plain) ?: continue
+            pageOnLink = page to System.nanoTime()
+            return packet
+        }
     }
 
     private fun pump() {
         if (inFlight || !subscribed) return
         val d = device ?: return
-        if (chunks.isEmpty()) nextPacket()?.let { chunks.addAll(framer.split(it, mtu - 3)) }
+        if (chunks.isEmpty()) nextPacket()?.let { chunks.addAll(framer.split(it, minOf(mtu - 3, MAX_VALUE))) }
         val chunk = chunks.poll() ?: return
         inFlight = true
         val ok = if (Build.VERSION.SDK_INT >= 33) {
@@ -233,6 +262,7 @@ class Gatt(
         if (device == d) return true
         if (device != null) return false
         device = d
+        mtu = mtus[d.address] ?: 23
         engine = newEngine({ p -> sendPacket(p) }, {
             post { stopAdvertising(); prefs.edit().putString("iphone", d.address).apply() }
         })
@@ -253,6 +283,8 @@ class Gatt(
         deframer = Deframer()
         framer = Framer()
         outbox.clear()
+        pages.clear()
+        pageOnLink = null
         audioOut.clear()
         audioAt.clear()
         audioNotifiedAt = 0
@@ -355,6 +387,7 @@ class Gatt(
         }
 
         override fun onConnectionStateChange(d: BluetoothDevice, status: Int, newState: Int) = post {
+            if (newState == BluetoothProfile.STATE_DISCONNECTED) mtus -= d.address
             if (newState == BluetoothProfile.STATE_DISCONNECTED && d == device) {
                 Log.i(TAG, "central disconnected")
                 closeLinkClient()
@@ -367,6 +400,8 @@ class Gatt(
         }
 
         override fun onMtuChanged(d: BluetoothDevice, newMtu: Int) = post {
+            Log.i(TAG, "link: MTU $newMtu")
+            mtus[d.address] = newMtu
             if (d == device) mtu = newMtu
         }
 
@@ -402,6 +437,8 @@ class Gatt(
                 return@post
             }
             if (responseNeeded) server?.sendResponse(d, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
+            // On a link older than this server the MTU was agreed before it listened: a write that fits shows a part of it.
+            if (value != null && value.size + 3 > mtu) { mtu = value.size + 3; mtus[d.address] = mtu }
             val e = engine ?: return@post
             try {
                 deframer.feed(value ?: ByteArray(0))?.let { e.onPacket(it) }
@@ -423,6 +460,10 @@ class Gatt(
         override fun onNotificationSent(d: BluetoothDevice, status: Int) = post {
             if (audioNotifiedAt != 0L) { audioSent.add(audioNotifiedAt); audioNotifiedAt = 0 }
             inFlight = false
+            if (chunks.isEmpty()) pageOnLink?.let { (p, at) ->
+                pageOnLink = null
+                Log.i(TAG, "${p.what}, ${p.plain.size} B sent in ${(System.nanoTime() - at) / 1_000_000} ms")
+            }
             if (status != BluetoothGatt.GATT_SUCCESS) Log.w(TAG, "notification status $status")
             pump()
         }
@@ -432,5 +473,7 @@ class Gatt(
         const val TAG = "iBridge"
         /** PROTOCOL.md 8: a sender that falls behind keeps at most 3 frames and drops the oldest. */
         const val AUDIO_QUEUE = 3
+        /** Android refuses a notification longer than an attribute value may be, whatever the MTU. */
+        const val MAX_VALUE = 512
     }
 }

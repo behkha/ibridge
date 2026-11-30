@@ -23,7 +23,7 @@ Byte order is big-endian. `||` is concatenation. Public keys are P-256 in uncomp
 - **Advertising**: A advertises the 128-bit service UUID, connectable, no name, `ADVERTISE_MODE_LOW_POWER` while linked or idle and `LOW_LATENCY` while the pairing sheet is open. iOS background scans must filter on this UUID.
 - **Identity** is proven by the handshake, not by the address: Android rotates its address. I caches the peripheral identifier of the last good link and calls `connect` on it (pending connects never time out on iOS). If a handshake with some peripheral fails with `NOT_PAIRED`, I ignores that identifier for 15 minutes.
 - **One link at a time**: A's GATT server sees every LE link the phone has (watches, earbuds), so a central takes A's single iBridge slot only when it subscribes to `TX` or writes `RX`. Another central that does either while the slot is taken is disconnected. A central with no live session 20 s after taking the slot is disconnected. A subscribe to `TX` from the holder of a live session means I started over on a link that never dropped: A discards the old session and treats it as a new claim. A keeps advertising until a session is live.
-- **MTU**: I lets iOS negotiate (typically 185 to 517). A records `onMtuChanged`. Chunk size = `MTU − 3`; default MTU 23 gives 20-byte chunks.
+- **MTU**: I lets iOS negotiate (typically 185 to 517). A records `onMtuChanged` for every link, since it comes before I takes the slot; on a link older than A's server it takes the longest write from I as proof of that much. Chunk size = `MTU − 3`, at most 512 (the longest attribute value); default MTU 23 gives 20-byte chunks, which are about eight times slower.
 
 ## 2. Framing
 
@@ -38,8 +38,8 @@ header bits 0-5 SEQ  chunk counter mod 64, per direction, never reset during a c
 
 Rules:
 - The receiver appends payloads from FIRST to LAST. A SEQ gap, a FIRST in the middle of a packet, a non-FIRST chunk with no packet open, or a packet over 65 535 bytes drops the connection.
-- Flow control: A sends the next notification only after `onNotificationSent`. I uses Write Without Response and waits for `peripheralIsReady(toSendWriteWithoutResponse:)` when `canSendWriteWithoutResponse` is false.
-- Priority: a sender keeps `AUDIO` packets in their own queue and, at each packet boundary, sends a waiting `AUDIO` packet before the next queued packet of any other type. Chunks of different packets never interleave.
+- Flow control: A sends the next notification only after `onNotificationSent` (with more in flight the link dropped). I uses Write Without Response and waits for `peripheralIsReady(toSendWriteWithoutResponse:)` when `canSendWriteWithoutResponse` is false.
+- Priority: a sender keeps `AUDIO` packets in their own queue and, at each packet boundary, sends a waiting `AUDIO` packet before the next queued packet of any other type. Chunks of different packets never interleave. A also sends a waiting history `page` only when nothing else waits, and seals it only then.
 - GATT delivers in order within one connection, so no acknowledgements or retransmits exist at this layer. Everything above it is idempotent or re-synced on reconnect (section 6).
 - A disconnect discards any half-built packet and the session keys.
 
@@ -148,6 +148,7 @@ aad      = 0x20 || counter(8)
 
 - **Counters**: per direction, start at 0 for each session, +1 per `DATA`.
 - **Replay rejection**: the receiver accepts only `counter == expected` and then increments `expected`. A repeat, a gap or a failed tag ends the session and drops the connection. GATT is ordered, so an honest link never trips this.
+- **Packed plaintext**: a plaintext that starts with `0x01` is `0x01 || raw DEFLATE (RFC 1951)` of the JSON. A sends it only as the answer to a `sync` with `z: true`; I refuses one that unpacks to 256 KB or more.
 - **Limits**: after 2³² records in one direction the sender disconnects and a fresh handshake rekeys.
 
 - **`AUDIO` records** (section 8) use the same keys with their own counter per direction, starting at 0 for each session, and their own nonce: `dir = "I2A\0"` / `"A2I\0"`, `aad = 0x21 || counter(8)`. The receiver accepts any counter **greater** than the last `AUDIO` counter it accepted (a sender may drop frames before sealing them); anything else, or a failed tag, ends the session. `AUDIO` records are not counted against `DATA`'s counter, so a sender may put them ahead of queued `DATA`.
@@ -161,7 +162,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 | `t` | Fields | Answer |
 |---|---|---|
 | `hello` | `app`, `ver`, `lang` | `status` |
-| `sync` | `kind`: `sms` \| `calls` \| `contacts`; `cursor`: string or null; `limit` (max 200) | `page` |
+| `sync` | `kind`: `sms` \| `calls` \| `contacts`; `cursor`: string or null; `limit` (max 200); `z`?: true, the page may come packed (5.1) | `page` |
 | `send` | `req` (client id), `to`, `body`, `sim`? | `sent` |
 | `star` | `id` (contact), `on` | `starred` |
 | `photo` | `id` (contact), `key`, `size`: `s` \| `l`, `part` (from 0) | `photo`, see "Photos" |
@@ -208,7 +209,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 ### Sync and cursors
 
 - The cursor is opaque to I. `null` means "from the start": the **full history** of texts, calls and contacts.
-- A returns items oldest first and sets `more` while items remain. I asks again with the returned cursor. A page holds at most `limit` items and about **40 KB** of JSON, so a record stays well under the packet limit.
+- A returns items oldest first and sets `more` while items remain. I asks again with the returned cursor. A page holds at most `limit` items and about **40 KB** of JSON (about 9 KB packed), so a record stays well under the packet limit. I asks for the next page before it stores the one it got, and stores a page's items and its cursor together, so a page lost in a crash comes again. A page read before a text or call in it was changed or deleted on A is read again before it goes out.
 - I shows progress for a kind whose sync takes more than one page: items received against received plus `left`, kept over a lost link and never going back; without `left` it shows none. A sync cut off mid-way goes on from its cursor; a contacts one starts over.
 - A record that would still exceed the packet limit is not sent (A logs it).
 - On every `hello` I re-syncs `sms` and `calls` from its stored cursors, so a text received while the link was down still arrives. Live `sms`/`call` messages and page items share ids, so I de-duplicates by `id`.

@@ -50,7 +50,7 @@ class BridgeService : Service() {
     private val observerHandler = Handler(observerThread.looper)
 
     /** Every text's read bit and type at the last look; the SMS observer diffs against it. */
-    private var smsStates: HashMap<Long, Int>? = null
+    @Volatile private var smsStates: HashMap<Long, Int>? = null
     /** Highest text id seen while running: a "new" id at or below it is a reused one. */
     private var maxSmsId = 0L
     /** Highest call-log `_id` already pushed live, so the observer only sends new rows. */
@@ -68,7 +68,8 @@ class BridgeService : Service() {
         Link.init(this)
         phone = Phone(this)
         startInForeground()
-        gatt = Gatt(this, ::engineFor) { Link.setConnected(false); keepRecent(); relay.onLinkDown() }
+        again = ::syncAgain
+        gatt = Gatt(this, ::engineFor, { Link.setConnected(false); keepRecent(); relay.onLinkDown() }, { callBusy })
         relay = CallRelay(this, gatt, phone, ::push, { sendStatus(force = true) }, ::answerHeldSyncs)
         gatt.start()
         registerObservers()
@@ -112,6 +113,7 @@ class BridgeService : Service() {
         gatt.stop()
         observerThread.quitSafely()
         contactsWorker.shutdownNow()
+        historyWorker.shutdownNow()
         super.onDestroy()
     }
 
@@ -251,15 +253,15 @@ class BridgeService : Service() {
     private fun pushIds(type: String, ids: Collection<Long>): Boolean =
         ids.isEmpty() || ids.sorted().chunked(500).map { chunk -> push(JSONObject().put("t", type).put("ids", JSONArray(chunk.map(Long::toString)))) }.all { it }
 
-    /**
-     * Reading a page takes up to 2 s on this thread, which also carries a call's sound, and then holds the link: while a
-     * call rings or is relayed the iPhone's `sync` waits (PROTOCOL.md 8). Last one per kind.
-     */
+    private val callBusy get() = relay.active || ringMsg != null
+
+    /** A page holds the link, which also carries a call's sound: while a call rings or is relayed the iPhone's `sync` waits (PROTOCOL.md 8). Last one per kind. */
     private val heldSyncs = LinkedHashMap<String, JSONObject>()
 
     /** A second later: reading a page first would hold up the `call.end` still queued for the link. */
     private fun answerHeldSyncs() = gatt.post(delayMs = 1_000) {
-        if (relay.active || ringMsg != null) return@post
+        if (callBusy) return@post
+        gatt.takePages().forEach { heldSyncs[it.optString("kind")] = it }
         heldPhoto?.let { heldPhoto = null; photo(it) }
         if (heldSyncs.isEmpty()) return@post
         val held = heldSyncs.values.toList()
@@ -268,15 +270,43 @@ class BridgeService : Service() {
         held.forEach { sync(it) }
     }
 
+    /** Reads history pages, in order: never on the GATT thread, which may carry a call's sound. */
+    private val historyWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /** Moves on when something a page may hold changed on A: a page read before that is read again, so it can't undo the change on I. */
+    @Volatile private var historyVersion = 0
+
+    private fun historyChanged() {
+        historyVersion++
+        gatt.takePages().forEach { sync(it) }
+    }
+
+    private fun sync(m: JSONObject) {
+        val kind = m.optString("kind")
+        if (callBusy) { heldSyncs[kind] = m; return }
+        val asked = gatt.engine
+        val version = historyVersion
+        historyWorker.execute {
+            val page = runCatching { historyPage(m) }
+            gatt.post {
+                when {
+                    gatt.engine !== asked -> Unit
+                    callBusy -> heldSyncs[kind] = m
+                    version != historyVersion -> sync(m)
+                    else -> page.getOrThrow()?.let { gatt.sendPage(it) }
+                }
+            }
+        }
+    }
+
     /**
      * One page of history (PROTOCOL.md 6, "Sync and cursors"). Full history, oldest first.
      * Pages stop at [limit] items or about 40 KB of JSON, whichever comes first, so a record never
      * nears the 64 KB packet limit. Cursors are "v2:<last id>"; anything else starts over from the
      * beginning (older iPhones held 30-day cursors), and the iPhone de-duplicates by id.
      */
-    private fun sync(m: JSONObject) {
+    private fun historyPage(m: JSONObject): Gatt.Page? {
         val kind = m.optString("kind")
-        if (relay.active || ringMsg != null) { heldSyncs[kind] = m; return }
+        val started = System.nanoTime()
         val limit = m.optInt("limit", 200).coerceIn(1, 200)
         val cursor = if (m.isNull("cursor")) null else m.optString("cursor")
         val afterId = cursor?.takeIf { it.startsWith("v2:") }?.removePrefix("v2:")?.toLongOrNull() ?: 0L
@@ -284,8 +314,9 @@ class BridgeService : Service() {
             "sms" -> phone.smsAfter(afterId, 0, limit + 1)
             "calls" -> phone.callsAfter(afterId, 0, limit + 1)
             "contacts" -> phone.contactsAfter(afterId, limit + 1)
-            else -> return
+            else -> return null
         }
+        val read = System.nanoTime()
         val page = ArrayList<JSONObject>()
         var bytes = 0
         for (item in items.take(limit)) {
@@ -297,14 +328,25 @@ class BridgeService : Service() {
         val last = page.lastOrNull()?.getString("id") ?: afterId.toString()
         val more = items.size > page.size
         val left = if (!more) 0 else when (kind) {
-            "sms" -> phone.smsCountAfter(last.toLong())
-            "calls" -> phone.callsCountAfter(last.toLong())
+            "sms" -> smsStates?.keys?.count { it > last.toLong() } ?: phone.smsCountAfter(last.toLong())
+            "calls" -> callIds?.count { it > last.toLong() } ?: phone.callsCountAfter(last.toLong())
             else -> phone.contactsCountAfter(last.toLong())
         }
-        push(
-            JSONObject().put("t", "page").put("kind", kind).put("items", JSONArray(page))
-                .put("cursor", "v2:$last").put("more", more).put("left", left)
-        )
+        val counted = System.nanoTime()
+        val json = JSONObject().put("t", "page").put("kind", kind).put("items", JSONArray(page))
+            .put("cursor", "v2:$last").put("more", more).put("left", left).toString().toByteArray()
+        val plain = if (m.optBoolean("z")) app.ibridge.core.Pack.deflate(json) else json
+        fun ms(a: Long, b: Long) = (b - a) / 1_000_000
+        val what = "page $kind: ${page.size} items, ${json.size} B, read ${ms(started, read)} count ${ms(read, counted)} pack ${ms(counted, System.nanoTime())} ms"
+        return Gatt.Page(m, plain, what)
+    }
+
+    /**
+     * Debug (SYNC_AGAIN over adb, verify skill 2d): the iPhone fetches texts again from after `--el from <id>`, as after a
+     * new pairing (0: all of them). An empty page makes it ask with that cursor; items it has are replaced by themselves.
+     */
+    private fun syncAgain(from: Long) = gatt.post {
+        push(JSONObject().put("t", "page").put("kind", "sms").put("items", JSONArray()).put("cursor", "v2:$from").put("more", true))
     }
 
     /** The iPhone's own star needs no contacts re-sync: the version it was told about moves along with the write. */
@@ -314,7 +356,7 @@ class BridgeService : Service() {
             val known = away.getInt("contacts_sig", 0) == phone.contactsSignature()
             val ok = id != null && phone.setStar(id, m.optBoolean("on"))
             if (ok && known) away.edit().putInt("contacts_sig", phone.contactsSignature()).apply()
-            gatt.post { push(JSONObject().put("t", "starred").put("id", m.optString("id")).put("on", m.optBoolean("on")).put("ok", ok)) }
+            gatt.post { historyChanged(); push(JSONObject().put("t", "starred").put("id", m.optString("id")).put("on", m.optBoolean("on")).put("ok", ok)) }
         }
     }
 
@@ -327,7 +369,7 @@ class BridgeService : Service() {
 
     /** One part of a contact's photo (PROTOCOL.md 6, "Photos"). Read and encoded off the GATT thread. */
     private fun photo(m: JSONObject) {
-        if (relay.active || ringMsg != null) { heldPhoto = m; return }
+        if (callBusy) { heldPhoto = m; return }
         val (id, key, size) = listOf("id", "key", "size").map { m.optString(it) }
         val part = m.optInt("part")
         val asked = gatt.engine
@@ -340,7 +382,7 @@ class BridgeService : Service() {
             if (bytes == null || from !in bytes.indices) answer.put("none", true)
             else answer.put("part", part).put("parts", (bytes.size + PHOTO_PART - 1) / PHOTO_PART)
                 .put("data", android.util.Base64.encodeToString(bytes, from, minOf(PHOTO_PART, bytes.size - from), android.util.Base64.NO_WRAP))
-            gatt.post { if (gatt.engine !== asked) Unit else if (relay.active || ringMsg != null) heldPhoto = m else push(answer) }
+            gatt.post { if (gatt.engine !== asked) Unit else if (callBusy) heldPhoto = m else push(answer) }
         }
     }
 
@@ -430,6 +472,7 @@ class BridgeService : Service() {
         val restated = now.filter { (id, v) -> before[id]?.let { it shr 1 != v shr 1 } == true }.keys
         val read = now.filter { (id, v) -> before[id]?.let { it and 1 == 0 && v and 1 == 1 } == true }.keys
         val gone = before.keys.filter { it !in now }
+        if (restated.isNotEmpty() || read.isNotEmpty() || gone.isNotEmpty() || reused.isNotEmpty()) historyChanged()
         phone.smsByIds(added).forEach { item ->
             val id = item.getString("id").toLong()
             if (!pushNewSms(item) && id in reused) keepAway("state", listOf(id))
@@ -460,7 +503,7 @@ class BridgeService : Service() {
     }
 
     /** Every call-log id at the last look, to find deleted rows. */
-    private var callIds: HashSet<Long>? = null
+    @Volatile private var callIds: HashSet<Long>? = null
 
     private val callObserver = object : ContentObserver(observerHandler) {
         override fun onChange(selfChange: Boolean) = gatt.post {
@@ -471,7 +514,7 @@ class BridgeService : Service() {
             val now = phone.callIds() ?: return@post // the read failed: look again on the next change
             val gone = callIds?.filter { it !in now }.orEmpty()
             callIds = now
-            if (gone.isNotEmpty()) { if (pushIds("calls.gone", gone)) remember("callsGone", gone) else keepAway("callsGone", gone) }
+            if (gone.isNotEmpty()) { historyChanged(); if (pushIds("calls.gone", gone)) remember("callsGone", gone) else keepAway("callsGone", gone) }
         }
     }
 
@@ -579,6 +622,7 @@ class BridgeService : Service() {
 
     companion object {
         const val TAG = "iBridge"
+        @Volatile var again: ((Long) -> Unit)? = null
         const val CHANNEL = "link"
         const val ACTION_UNLINK = "app.ibridge.UNLINK"
         const val PAGE_BYTES = 40_000

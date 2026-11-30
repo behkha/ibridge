@@ -265,7 +265,7 @@ final class Store {
         default:
             break
         }
-        save()
+        if m.str("t") == "page", m.bool("more") == true { saveSoon() } else { save() }
         if !pendingRead.isEmpty { onOutbox?() }
     }
 
@@ -337,8 +337,9 @@ final class Store {
     }
 
     private func page(_ m: [String: Any]) {
-        guard let kind = m.str("kind") else { return }
+        guard let kind = m.str("kind"), ["sms", "calls", "contacts"].contains(kind) else { return }
         let items = m["items"] as? [[String: Any]] ?? []
+        if m.bool("more") == true { onMorePages?(kind, m.str("cursor")) } // before the work below: the next page travels meanwhile
         switch kind {
         case "sms":
             for item in items {
@@ -363,7 +364,7 @@ final class Store {
         }
         track(kind, items.count, m)
         cursors[kind] = m.str("cursor")
-        if (m.bool("more") ?? false) { onMorePages?(kind, m.str("cursor")) } else {
+        if !(m.bool("more") ?? false) {
             syncing.remove(kind)
             if kind == "contacts" { cursors["contacts"] = nil }
             if kind == "sms" { failOrphans() }
@@ -456,7 +457,7 @@ final class Store {
         var contactsDue: Bool?
     }
 
-    private static var file: URL {
+    nonisolated private static var file: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("store.json")
@@ -485,11 +486,38 @@ final class Store {
         showRuns()
     }
 
+    private static let disk = DispatchQueue(label: "app.ibridge.store")
+    private var saveDue = false
+
+    /// Pages of a running sync share a save every 2 s, off the main thread: encoding all texts for each page would hold up
+    /// the screen and the sync. Nothing is lost before it: the cursor is saved with the items, so they come again.
+    private func saveSoon() {
+        guard !isDemo, !saveDue else { return }
+        saveDue = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.saveDue else { return }
+                self.saveDue = false
+                let s = self.saved
+                Self.disk.async { Self.write(s) }
+            }
+        }
+    }
+
     func save() {
         guard !isDemo else { return }
-        let s = Saved(messages: Array(messages.values), calls: Array(calls.values), contacts: contacts, code: latestCode, tints: tints, cursors: cursors, owner: dataOwner,
+        saveDue = false
+        let s = saved
+        Self.disk.sync { Self.write(s) } // after a page's save still being written
+    }
+
+    private var saved: Saved {
+        Saved(messages: Array(messages.values), calls: Array(calls.values), contacts: contacts, code: latestCode, tints: tints, cursors: cursors, owner: dataOwner,
                       outbox: outbox, read: Array(pendingRead), runs: runs,
                       pinnedChats: pinnedChats, pinnedTexts: pinnedTexts, stars: pendingStars, contactsVersion: contactsVersion, contactsDue: contactsDue)
+    }
+
+    nonisolated private static func write(_ s: Saved) {
         try? JSONEncoder().encode(s).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

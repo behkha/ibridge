@@ -203,7 +203,7 @@ final class Handshake {
             // Android's first record proves it derived the same keys; only then is the link live.
             let live: [Event] = confirmed ? [] : [.live]
             confirmed = true
-            guard let obj = try JSONSerialization.jsonObject(with: plain) as? [String: Any] else { return live }
+            guard let obj = try JSONSerialization.jsonObject(with: try Pack.open(plain)) as? [String: Any] else { return live }
             return live + [.message(obj)]
 
         case (Proto.audio, .live(var c)):

@@ -19,6 +19,10 @@ let start: PairingStart = args[1] == "qr" ? PairingStart.parse(args[2])! : .code
 /// `qr <uri> bench`: after pairing, run PROTOCOL.md's `bench` over AUDIO records instead of the page check.
 let benchMode = args.count > 3 && args[3] == "bench"
 let benchN = 30
+/// `qr <uri> packed`: the same page plain, then packed (PROTOCOL.md 5.1); both must hold the same.
+let packedMode = args.count > 3 && args[3] == "packed"
+var packedRecord = false
+var plainPage: NSDictionary?
 var benchGot = 0
 var lastSeq = -1
 let h = Handshake(identity: MemoryKey(), myName: "iPhone 15")
@@ -57,6 +61,14 @@ func handle(_ events: [Handshake.Event]) {
             if m["t"] as? String == "page" {
                 let items = m["items"] as? [[String: Any]] ?? []
                 guard items.count == 40 else { log("ERROR page had \(items.count) items"); exit(2) }
+                if packedMode {
+                    guard let plain = plainPage else {
+                        plainPage = m as NSDictionary
+                        send(try! h.seal(["t": "sync", "kind": "sms", "cursor": NSNull(), "limit": 200, "z": true])!)
+                        return
+                    }
+                    guard plain == m as NSDictionary, packedRecord else { log("ERROR packed page: same \(plain == m as NSDictionary), packed \(packedRecord)"); exit(2) }
+                }
                 send(try! h.seal(["t": "ping"])!)
             }
             if m["t"] as? String == "pong" { log("OK"); exit(0) }
@@ -82,7 +94,10 @@ do {
     while let len = readExactly(2) {
         let n = Int(len[0]) << 8 | Int(len[1])
         guard let chunk = readExactly(n) else { break }
-        if let packet = try deframer.feed(chunk) { handle(try h.receive(packet)) }
+        if let packet = try deframer.feed(chunk) {
+            if plainPage != nil { packedRecord = packet.count < 4_000 } // the plain page is over 10 KB
+            handle(try h.receive(packet))
+        }
     }
     log("ERROR closed early")
     exit(2)

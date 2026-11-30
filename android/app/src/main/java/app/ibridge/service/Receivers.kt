@@ -37,11 +37,13 @@ class CallReceiver : BroadcastReceiver() {
  * `-a app.ibridge.HELPER_PROOF --es n <nonce>` to prove it runs as the shell (Wire). `-a app.ibridge.AUDIO_TUNE` sets call-audio
  * buffers live for latency tests (PROTOCOL.md 6): `--ei trackFrames|upPrime|upSpare N` (helper), `--ez link true|false`
  * (connection interval), `--ei jitterStart|jitterSpare|ioMs N` (the iPhone, as `audio.tune`).
+ * `-a app.ibridge.SYNC_AGAIN --el from <sms id>` makes the iPhone fetch the texts after that id again.
  * Only a sender holding DUMP (the shell, the system) can reach this receiver.
  */
 class HelperCommandReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == app.ibridge.call.helper.Wire.PROOF_ACTION) { app.ibridge.call.CallAudio.proved(intent.getStringExtra("n")); return }
+        if (intent.action == "app.ibridge.SYNC_AGAIN") { BridgeService.again?.invoke(intent.getLongExtra("from", 0)); return }
         if (intent.action == "app.ibridge.OPUS_CHECK") { resultData = app.ibridge.call.opusRoundTrip(); return }
         if (intent.action == "app.ibridge.AUDIO_TUNE") {
             // Off the main thread: writing to the helper's socket here throws NetworkOnMainThreadException, which closes it.

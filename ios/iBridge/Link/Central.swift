@@ -69,7 +69,7 @@ final class Central: NSObject {
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkLink(probe: true) }
         }
-        store.onMorePages = { [weak self] kind, cursor in self?.send(["t": "sync", "kind": kind, "cursor": cursor ?? NSNull(), "limit": 200]) }
+        store.onMorePages = { [weak self] kind, cursor in self?.sync(kind, from: cursor) }
         store.onOutbox = { [weak self] in self?.flush() }
         store.photos.send = { [weak self] m in self?.send(m) ?? false }
         store.photos.isIdle = { [weak self] in self?.photosIdle ?? false }
@@ -157,9 +157,15 @@ final class Central: NSObject {
     func refreshContacts() {
         store.contactsDue = true
         if store.syncing.contains("contacts") { contactsAgain = true; return }
-        guard send(["t": "sync", "kind": "contacts", "cursor": NSNull(), "limit": 200]) else { return }
+        guard sync("contacts", from: nil) else { return }
         store.cursors["contacts"] = nil
         store.syncing.insert("contacts")
+    }
+
+    /// Asks for one page of history, packed (PROTOCOL.md 5.1).
+    @discardableResult
+    private func sync(_ kind: String, from cursor: String?) -> Bool {
+        send(["t": "sync", "kind": kind, "cursor": cursor ?? NSNull(), "limit": 200, "z": true])
     }
 
     @discardableResult
@@ -369,7 +375,7 @@ final class Central: NSObject {
                 if let r = store.ringing { Notify.clear(r.id); store.ringing = nil }
                 for kind in ["sms", "calls"] {
                     store.syncing.insert(kind)
-                    send(["t": "sync", "kind": kind, "cursor": store.cursors[kind] ?? NSNull(), "limit": 200])
+                    sync(kind, from: store.cursors[kind])
                 }
                 // A contacts sync cut off by the last link starts over.
                 if store.contacts.isEmpty || store.contactsVersion < 1 || store.contactsDue { refreshContacts() }
@@ -395,7 +401,11 @@ final class Central: NSObject {
                 let contactsNowAllowed = m.str("t") == "status"
                     && (m["perms"] as? [String: Any])?["contacts"] as? Bool == true
                     && store.status?.perms["contacts"] == false
+                let started = ContinuousClock.now
                 store.apply(m)
+                if m.str("t") == "page" {
+                    log.notice("page \(m.str("kind") ?? "", privacy: .public): \((m["items"] as? [Any])?.count ?? 0, privacy: .public) items, left \(m.int("left") ?? -1, privacy: .public), applied in \((ContinuousClock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms")
+                }
                 if contactsNowAllowed || m.str("t") == "contacts.changed" { refreshContacts() }
                 if contactsAgain, m.str("t") == "page", m.str("kind") == "contacts", !store.syncing.contains("contacts") {
                     contactsAgain = false

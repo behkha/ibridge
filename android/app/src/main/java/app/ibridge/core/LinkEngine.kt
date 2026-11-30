@@ -79,12 +79,19 @@ class LinkEngine(
 
     /** Encrypts and sends one JSON message. False when no live session exists. */
     fun sendMessage(msg: JSONObject): Boolean {
-        val live = step as? Live ?: return false
-        val plain = msg.toString().toByteArray()
-        // A record over the packet limit would make the iPhone drop the link; skip it instead.
-        if (plain.size > Proto.MAX_PACKET - 1 - 8 - 16) { log("dropped ${msg.optString("t")}: ${plain.size} bytes"); return false }
-        send(live.cipher.seal(plain))
+        send(sealData(msg.toString().toByteArray()) ?: return false)
         return true
+    }
+
+    /**
+     * Seals one `DATA` plaintext, or null when no live session exists. Records must go out in the order they were
+     * sealed, so a message that may wait behind others is sealed only when it starts.
+     */
+    fun sealData(plain: ByteArray): ByteArray? {
+        val live = step as? Live ?: return null
+        // A record over the packet limit would make the iPhone drop the link; skip it instead.
+        if (plain.size > Proto.MAX_PACKET - 1 - 8 - 16) { log("dropped a record of ${plain.size} bytes"); return null }
+        return live.cipher.seal(plain)
     }
 
     /**
