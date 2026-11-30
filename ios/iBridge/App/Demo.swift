@@ -98,6 +98,16 @@ enum Demo {
                                    perms: [:], name: "Pixel 8a")
 
         store.link = s.name.hasSuffix("offline") ? .outOfReach(since: today(14, 2)) : .linked
+        // Feature round 3: pins, pins-chat, sync, sync-paused, sync-offline, settings-sync.
+        if s.name.hasPrefix("pins") {
+            store.pinnedChats = ["+989121110002", "+989121110003"].map { PinnedChat(addr: $0, ts: Date()) }
+            store.pinnedTexts = ["1": Date(), "\(n - 1)": Date().addingTimeInterval(-60)]
+        }
+        if s.name.contains("sync") {
+            store.demoRuns(["sms": SyncRun(done: 7740, left: 4740), "calls": SyncRun(done: 1950, left: 0), "contacts": SyncRun(done: 118, left: 294)])
+            store.inCall = s.name == "sync-paused"
+        }
+        if s.name == "pins-chat" { store.demoThread = "+989121110001" }
         if s.name == "conversation" { store.demoThread = "+989121110001" }
         store.audioState = s.name == "settings" || s.name == "keypad-text" ? "setup" : "ready"
         if s.name.hasPrefix("keypad") { store.demoNumber = "09121110001" }

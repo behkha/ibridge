@@ -76,6 +76,12 @@ enum LinkState: Equatable {
     case outOfReach(since: Date)
 }
 
+/// A conversation kept on top of Messages: by number, since Android may renumber its threads.
+struct PinnedChat: Codable, Equatable {
+    var addr: String
+    var ts: Date
+}
+
 /// A conversation row on the Messages tab.
 struct ThreadRow: Identifiable, Equatable {
     var id: String
@@ -83,6 +89,7 @@ struct ThreadRow: Identifiable, Equatable {
     var title: String
     var last: SMS
     var unread: Int
+    var pinned = false
 }
 
 extension Dictionary where Key == String, Value == Any {

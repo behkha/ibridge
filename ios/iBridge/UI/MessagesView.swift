@@ -21,13 +21,22 @@ struct MessagesView: View {
                                     message: "\(store.peerName) is out of reach since \(Fmt.time(since)). Texts arrive when it’s back.")
                 }
                 if let code = store.freshCode, query.isEmpty { CodeCard(code: code) }
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(rows) { row in
-                            NavigationLink(value: Chat(thread: row.id, addr: row.addr)) { ThreadCell(row: row) }.buttonStyle(.plain)
-                        }
+                List {
+                    ForEach(rows) { row in
+                        let pin = Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
+                        Button { path = [Chat(thread: row.id, addr: row.addr)] } label: { ThreadCell(row: row) }
+                            .buttonStyle(.plain)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden) // the cell draws its own
+                            .listRowBackground(row.pinned ? Palette.codeBg : Color.white)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button { store.togglePin(chat: row.addr) } label: { pin }.tint(Palette.accent)
+                            }
+                            .contextMenu { Button { store.togglePin(chat: row.addr) } label: { pin } }
                     }
                 }
+                .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, 0)
                 .scrollDismissesKeyboard(.immediately)
             }
             .background(Color.white)
@@ -52,6 +61,9 @@ private struct ThreadCell: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(row.title == row.addr ? Fmt.ltr(Fmt.phone(row.title)) : Fmt.digits(row.title)).font(.app(Font.isPersian ? 16 : 17, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Spacer(minLength: 0)
+                    if row.pinned {
+                        Image(systemName: "pin.fill").font(.system(size: 13)).foregroundStyle(Palette.accent).accessibilityLabel("Pinned")
+                    }
                     Text(Fmt.when(row.last.ts)).font(.app(Font.isPersian ? 14 : 15)).foregroundStyle(Palette.secondary)
                 }
                 HStack(alignment: .top, spacing: 8) {
@@ -89,6 +101,8 @@ struct ConversationView: View {
     @Environment(Store.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     var chat: Chat
+    /// The pin the bar shows, newest first.
+    @State private var pinShown = 0
 
     var body: some View {
         // A "to:" thread holds only queued texts: once Android's copy arrives, the number's real thread takes over.
@@ -105,6 +119,17 @@ struct ConversationView: View {
                     .padding(.top, 4)
             }
             ScrollViewReader { proxy in
+                let pins = store.pins(in: items)
+                if !pins.isEmpty {
+                    let shown = min(pinShown, pins.count - 1)
+                    PinBar(text: pins[shown].body, index: shown, count: pins.count) {
+                        withAnimation { proxy.scrollTo(pins[shown].id, anchor: .center) }
+                        pinShown = (shown + 1) % pins.count
+                    } unpin: {
+                        store.togglePin(text: pins[shown], in: items)
+                        pinShown = 0
+                    }
+                }
                 ScrollView {
                     LazyVStack(spacing: 3) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
@@ -115,7 +140,10 @@ struct ConversationView: View {
                                     .padding(.top, 8).padding(.bottom, 4)
                             }
                             Bubble(message: m, lastInGroup: next.map { !Self.sameGroup(m, $0) } ?? true, canRetry: store.peer != nil,
-                                   waiting: String(localized: "Waiting for \(Fmt.isolate(store.peerName))")) {
+                                   waiting: String(localized: "Waiting for \(Fmt.isolate(store.peerName))"),
+                                   pinned: store.pinnedTexts[m.id] != nil,
+                                   // A text still in the outbox has no Android id to pin by.
+                                   togglePin: m.id.hasPrefix("out-") ? nil : { pinShown = 0; store.togglePin(text: m, in: items) }) {
                                 // Resend; the new copy replaces the failed one here (Android keeps its own record).
                                 store.retry(m)
                             }
@@ -162,6 +190,41 @@ struct ConversationView: View {
     /// Same direction, same day, under 10 minutes apart: one group, one time label.
     static func sameGroup(_ a: SMS, _ b: SMS) -> Bool {
         a.dir == b.dir && Calendar.current.isDate(a.ts, inSameDayAs: b.ts) && b.ts.timeIntervalSince(a.ts) < 600
+    }
+}
+
+/// The conversation's pinned texts: a tap goes to the one shown and moves on to the next.
+private struct PinBar: View {
+    var text: String
+    var index: Int
+    var count: Int
+    var tap: () -> Void
+    var unpin: () -> Void
+
+    var body: some View {
+        Button(action: tap) {
+            HStack(spacing: 10) {
+                VStack(spacing: 3) {
+                    ForEach(0..<count, id: \.self) { i in
+                        Capsule().fill(i == index ? Palette.accent : Color(hex: 0xC9D6F3)).frame(width: 3)
+                    }
+                }
+                .frame(height: 34)
+                Text(text.replacingOccurrences(of: "\n", with: " "))
+                    .font(.app(15)).foregroundStyle(Palette.ink).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, Fmt.isRTL(text) ? .rightToLeft : .leftToRight)
+                Image(systemName: "pin.fill").font(.system(size: 16)).foregroundStyle(Palette.accent)
+            }
+            .padding(.horizontal, 16).frame(height: 52)
+            .background(Color.white)
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.separator).frame(height: 1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { Button(action: unpin) { Label("Unpin", systemImage: "pin.slash") } }
+        .accessibilityLabel("Pinned text")
+        .accessibilityValue(text)
     }
 }
 
@@ -212,6 +275,8 @@ private struct Bubble: View {
     var lastInGroup: Bool
     var canRetry: Bool
     var waiting: String
+    var pinned: Bool
+    var togglePin: (() -> Void)?
     var retry: () -> Void
 
     var body: some View {
@@ -230,6 +295,13 @@ private struct Bubble: View {
                 .background(m.incoming ? Palette.field : Palette.accent, in: shape)
                 .compositingGroup()
                 .opacity(m.incoming || m.state == "ok" ? 1 : 0.55)
+                .contentShape(.contextMenuPreview, shape)
+                .contextMenu {
+                    Button { UIPasteboard.general.string = m.body } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    if let togglePin {
+                        Button(action: togglePin) { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
+                    }
+                }
                 .frame(maxWidth: 292, alignment: m.incoming ? .leading : .trailing)
             if m.state == "failed" && !m.incoming {
                 Button(action: retry) {
@@ -242,8 +314,12 @@ private struct Bubble: View {
             } else if m.state == "queued" && lastInGroup {
                 Text(waiting).font(.app(12)).foregroundStyle(Palette.secondary)
                     .padding(.horizontal, 6).padding(.bottom, 6)
-            } else if lastInGroup {
-                Text(Fmt.time(m.ts)).font(.app(12)).foregroundStyle(Palette.secondary)
+            } else if lastInGroup || pinned {
+                HStack(spacing: 4) {
+                    if pinned { Image(systemName: "pin.fill").font(.system(size: 10)).accessibilityLabel("Pinned") }
+                    if lastInGroup { Text(Fmt.time(m.ts)).font(.app(12)) }
+                }
+                    .foregroundStyle(Palette.secondary)
                     .padding(.horizontal, 6).padding(.bottom, 6)
             }
         }

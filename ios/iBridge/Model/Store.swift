@@ -38,6 +38,10 @@ final class Store {
     /// Texts and read marks waiting for a live link, oldest first.
     var outbox: [Outgoing] = []
     var pendingRead: Set<String> = []
+    /// Conversations kept on top, oldest pin first. iPhone only.
+    var pinnedChats: [PinnedChat] = []
+    /// Pinned texts: Android's id → when it was pinned. iPhone only.
+    var pinnedTexts: [String: Date] = [:]
     /// Id of the live session, nil while not linked. Set by the central.
     var session: String?
     /// The conversation on screen: its texts are read as they arrive, without a banner.
@@ -78,8 +82,37 @@ final class Store {
         Dictionary(grouping: allTexts, by: \.thread).compactMap { id, items in
             guard let last = items.max(by: { $0.ts < $1.ts }) else { return nil }
             let title = items.compactMap(\.name).first ?? contactName(for: last.addr) ?? last.addr
-            return ThreadRow(id: id, addr: last.addr, title: title, last: last, unread: items.filter { $0.incoming && !$0.read }.count)
-        }.sorted { $0.last.ts > $1.last.ts }
+            return ThreadRow(id: id, addr: last.addr, title: title, last: last, unread: items.filter { $0.incoming && !$0.read }.count,
+                             pinned: pinRank(last.addr) != nil)
+        }.sorted { a, b in
+            switch (pinRank(a.addr), pinRank(b.addr)) {
+            case let (x?, y?) where x != y: x < y
+            case (.some, nil): true
+            case (nil, .some): false
+            default: a.last.ts > b.last.ts
+            }
+        }
+    }
+
+    private func pinRank(_ addr: String) -> Int? { pinnedChats.firstIndex { Self.sameNumber(addr, $0.addr) } }
+
+    func togglePin(chat addr: String) {
+        if pinRank(addr) != nil { pinnedChats.removeAll { Self.sameNumber(addr, $0.addr) } } else { pinnedChats.append(PinnedChat(addr: addr, ts: Date())) }
+        save()
+    }
+
+    /// The pinned texts of a conversation, newest pin first.
+    func pins(in items: [SMS]) -> [SMS] {
+        items.filter { pinnedTexts[$0.id] != nil }.sorted { pinnedTexts[$0.id]! > pinnedTexts[$1.id]! }
+    }
+
+    /// At most five per conversation: the oldest pin makes room.
+    func togglePin(text m: SMS, in items: [SMS]) {
+        if pinnedTexts[m.id] != nil { pinnedTexts[m.id] = nil } else {
+            pins(in: items).dropFirst(4).forEach { pinnedTexts[$0.id] = nil }
+            pinnedTexts[m.id] = Date()
+        }
+        save()
     }
 
     func conversation(_ thread: String) -> [SMS] {
@@ -140,7 +173,7 @@ final class Store {
             Notify.clearTexts(ids)
         case "sms.gone":
             let ids = m["ids"] as? [String] ?? []
-            ids.forEach { messages[$0] = nil }
+            ids.forEach { messages[$0] = nil; pinnedTexts[$0] = nil }
             Notify.clearTexts(ids)
         case "otp":
             if let code = m.str("code"), let ts = m.date("ts") {
@@ -183,6 +216,7 @@ final class Store {
     private func insert(_ s: SMS, notify: Bool) {
         var s = s
         let old = messages[s.id]
+        if let old, old.addr != s.addr || old.body != s.body { pinnedTexts[s.id] = nil } // a reused id: another text
         if old?.read == true { s.read = true } // read never turns back to unread (PROTOCOL.md "Read state")
         let onScreen = openThread == s.thread && UIApplication.shared.applicationState == .active
         if onScreen && s.incoming && !s.read { s.read = true; pendingRead.insert(s.id) } // sent once apply() is done
@@ -213,7 +247,7 @@ final class Store {
 
     /// Retry of a failed text: the failed copy goes, a new one is queued.
     func retry(_ m: SMS) {
-        if m.id.hasPrefix("out-") { outbox.removeAll { "out-\($0.req)" == m.id } } else { messages[m.id] = nil }
+        if m.id.hasPrefix("out-") { outbox.removeAll { "out-\($0.req)" == m.id } } else { messages[m.id] = nil; pinnedTexts[m.id] = nil }
         enqueue(to: m.addr, body: m.body, sim: m.sim > 0 ? m.sim : nil)
     }
 
@@ -321,6 +355,7 @@ final class Store {
         peer = p
         if dataOwner != p.publicKey {
             messages = [:]; calls = [:]; contacts = []; cursors = [:]; latestCode = nil; tints = [:]; outbox = []; pendingRead = []
+            pinnedChats = []; pinnedTexts = [:]
             endRuns()
             audioState = "setup"
             dataOwner = p.publicKey
@@ -349,6 +384,8 @@ final class Store {
         var outbox: [Outgoing]?
         var read: [String]?
         var runs: [String: SyncRun]?
+        var pinnedChats: [PinnedChat]?
+        var pinnedTexts: [String: Date]?
     }
 
     private static var file: URL {
@@ -370,6 +407,8 @@ final class Store {
         dataOwner = s.owner
         outbox = s.outbox ?? []
         pendingRead = Set(s.read ?? [])
+        pinnedChats = s.pinnedChats ?? []
+        pinnedTexts = s.pinnedTexts ?? [:]
         runs = s.runs ?? [:]
         showRuns()
     }
@@ -377,7 +416,8 @@ final class Store {
     func save() {
         guard !isDemo else { return }
         let s = Saved(messages: Array(messages.values), calls: Array(calls.values), contacts: contacts, code: latestCode, tints: tints, cursors: cursors, owner: dataOwner,
-                      outbox: outbox, read: Array(pendingRead), runs: runs)
+                      outbox: outbox, read: Array(pendingRead), runs: runs,
+                      pinnedChats: pinnedChats, pinnedTexts: pinnedTexts)
         try? JSONEncoder().encode(s).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

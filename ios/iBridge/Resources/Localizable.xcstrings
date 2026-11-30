@@ -820,6 +820,46 @@
           }
         }
       }
+    },
+    "Pin": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سنجاق کردن"
+          }
+        }
+      }
+    },
+    "Unpin": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برداشتن سنجاق"
+          }
+        }
+      }
+    },
+    "Pinned": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سنجاق‌شده"
+          }
+        }
+      }
+    },
+    "Pinned text": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام سنجاق‌شده"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
