@@ -18,6 +18,8 @@ enum class Item(
     @StringRes val warnTitle: Int,
     @StringRes val warnNote: Int,
     @StringRes val action: Int,
+    /** Asked for along with the rest, but the row is done without them. */
+    val optional: List<String> = emptyList(),
 ) {
     TEXTS(
         listOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS),
@@ -33,6 +35,7 @@ enum class Item(
         listOf(Manifest.permission.READ_CONTACTS),
         R.string.item_contacts, R.string.item_contacts_note, R.string.item_contacts_denied,
         R.string.warn_contacts, R.string.warn_contacts_note, R.string.action_allow,
+        optional = listOf(Manifest.permission.WRITE_CONTACTS), // the star
     ),
     NEARBY(
         listOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT),

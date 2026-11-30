@@ -163,6 +163,8 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 | `hello` | `app`, `ver`, `lang` | `status` |
 | `sync` | `kind`: `sms` \| `calls` \| `contacts`; `cursor`: string or null; `limit` (max 200) | `page` |
 | `send` | `req` (client id), `to`, `body`, `sim`? | `sent` |
+| `star` | `id` (contact), `on` | `starred` |
+| `photo` | `id` (contact), `key`, `size`: `s` \| `l`, `part` (from 0) | `photo`, see "Photos" |
 | `read` | `ids`: [sms ids] | — (A marks them read where Android lets it, see "Read state") |
 | `call.decline` | `call` | `call.end` |
 | `call.answer` | `call` | `call.state` `active` and audio (section 8); `call.end` `ended` if it no longer rings, `failed` if A cannot relay it |
@@ -177,7 +179,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 
 | `t` | Fields | When |
 |---|---|---|
-| `status` | `battery` 0–100, `charging`, `sims`: [{`sim`, `carrier`, `signal` 0–4}], `perms`: {`sms`, `calls`, `contacts`, `notifications`, `battery`}, `name`, `audio` (section 8) | after `hello`, then on any change, at most every 30 s |
+| `status` | `battery` 0–100, `charging`, `sims`: [{`sim`, `carrier`, `signal` 0–4}], `perms`: {`sms`, `calls`, `contacts`, `star`, `notifications`, `battery`}, `name`, `audio` (section 8) | after `hello`, then on any change, at most every 30 s |
 | `page` | `kind`, `items`, `cursor`, `more`, `left` | answer to `sync`; `left`: items still to come after this page, 0 when `more` is false |
 | `sms` | `id`, `thread`, `addr`, `name`?, `body`, `ts`, `dir`: `in` \| `out`, `read`, `sim`, `state`: `ok` \| `pending` \| `failed`, `code`? (one-time code found in an incoming text) | each text received or sent on A, and again when a stored text's `state` changes |
 | `sms.read` | `ids`: [sms ids] | texts that became read on A (by any app) |
@@ -191,6 +193,8 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 | `bench.done` | `n`, `ms` | debug: A received I's `n` bench records in `ms` |
 | `audio.tune` | `jitterStart`?, `jitterSpare`? (frames), `ioMs`? | debug, for latency tests (A's `AUDIO_TUNE` broadcast over adb): I's jitter buffer start depth and spare frames, and its audio I/O buffer, applied at once |
 | `contacts.changed` | — | A's contacts changed (checked at most every 10 s); I re-syncs contacts from `null` |
+| `starred` | `id`, `on`, `ok` | answer to `star`; `ok: false`: not allowed to change contacts, or the contact is gone |
+| `photo` | `id`, `key`, `size`, then `part`, `parts`, `data` (base64) or `none: true` | answer to `photo` |
 | `sent` | `req`, `ok`, `err`? | after a `send` finishes or fails |
 | `pong` | `ts` | answer to `ping` |
 | `unpair` | — | A was unlinked; I forgets `A_pub` |
@@ -199,7 +203,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 
 - `sms` page items have the same fields as the `sms` message (without `t`).
 - `calls` page items have the same fields as the `call` message.
-- `contacts` page items: `id`, `name`, `phones`: [{`n`, `label`}].
+- `contacts` page items: `id`, `name`, `phones`: [{`n`, `label`}], `star`? (true for a favorite), `photo`? (a key that changes with the photo; absent without one).
 
 ### Sync and cursors
 
@@ -210,6 +214,11 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 - On every `hello` I re-syncs `sms` and `calls` from its stored cursors, so a text received while the link was down still arrives. Live `sms`/`call` messages and page items share ids, so I de-duplicates by `id`.
 - A cursor is `"v2:<last id>"`; A treats any other cursor as `null`. I moves it past each live item's numeric `id` while no paged sync of that kind is running, so a reconnect only fetches what it missed.
 - Contacts are re-synced from `null` when the user pulls to refresh, `status.perms.contacts` turns true, or `contacts.changed` arrives.
+
+### Favorites and photos
+
+- A favorite is Android's own star. `star` writes only that (WRITE_CONTACTS; `status.perms.star`). I shows it at once, keeps it until `starred` answers with the same `on`, and sends it again at every live link until then; `ok: false` takes it back. A star set on A comes with `contacts.changed`.
+- I asks for photos one part at a time, only while no `sync` runs, and answers come in order: `s` is a 160 px square JPEG, `l` up to 720 px, at most 15 000 raw bytes per part, so a call or a text waits behind little. `none`: no photo, or a different one than `key`. Like `sync`, a `photo` asked for while a call rings or is relayed waits until it is over.
 
 ### While the link is down
 

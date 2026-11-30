@@ -111,6 +111,7 @@ class BridgeService : Service() {
         unregisterReceiver(stateReceiver)
         gatt.stop()
         observerThread.quitSafely()
+        photoReader.shutdownNow()
         super.onDestroy()
     }
 
@@ -157,13 +158,15 @@ class BridgeService : Service() {
     private fun onMessage(m: JSONObject) {
         Log.i(TAG, "← ${m.optString("t")} ${m.optString("kind", m.optString("call"))}")
         when (m.optString("t")) {
-            "hello" -> { heldSyncs.clear(); keepRecent(); sendStatus(force = true); catchUp(); relay.onHello(); if (ringMsg != null) silenceRinger() }
+            "hello" -> { heldSyncs.clear(); heldPhoto = null; keepRecent(); sendStatus(force = true); catchUp(); relay.onHello(); if (ringMsg != null) silenceRinger() }
             "read" -> {
                 val ids = m.optJSONArray("ids")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).toLongOrNull() } }.orEmpty()
                 Log.i(TAG, "marked ${phone.markRead(ids)} of ${ids.size} texts read")
             }
             "ping" -> push(JSONObject().put("t", "pong").put("ts", System.currentTimeMillis()))
             "sync" -> sync(m)
+            "star" -> setStar(m)
+            "photo" -> photo(m)
             "send" -> sendText(m)
             "call.decline" -> declineCall(m.optString("call"))
             "call.answer" -> if (relay.answer(m, ringing, ringMsg)) { ringing = null; ringMsg = null } // OFFHOOK is not "answered on A"
@@ -183,6 +186,7 @@ class BridgeService : Service() {
         .put("sms", phone.has(Manifest.permission.READ_SMS) && phone.has(Manifest.permission.SEND_SMS))
         .put("calls", phone.has(Manifest.permission.READ_CALL_LOG) && phone.has(Manifest.permission.READ_PHONE_STATE))
         .put("contacts", phone.has(Manifest.permission.READ_CONTACTS))
+        .put("star", phone.has(Manifest.permission.WRITE_CONTACTS))
         .put("notifications", phone.has(Manifest.permission.POST_NOTIFICATIONS))
         .put("battery", phone.ignoresBatteryOptimizations())
 
@@ -255,7 +259,9 @@ class BridgeService : Service() {
 
     /** A second later: reading a page first would hold up the `call.end` still queued for the link. */
     private fun answerHeldSyncs() = gatt.post(delayMs = 1_000) {
-        if (relay.active || ringMsg != null || heldSyncs.isEmpty()) return@post
+        if (relay.active || ringMsg != null) return@post
+        heldPhoto?.let { heldPhoto = null; photo(it) }
+        if (heldSyncs.isEmpty()) return@post
         val held = heldSyncs.values.toList()
         heldSyncs.clear()
         Log.i(TAG, "answering ${held.size} sync held for a call")
@@ -299,6 +305,39 @@ class BridgeService : Service() {
             JSONObject().put("t", "page").put("kind", kind).put("items", JSONArray(page))
                 .put("cursor", "v2:$last").put("more", more).put("left", left)
         )
+    }
+
+    /** The iPhone's own star needs no contacts re-sync: the version it was told about moves along with the write. */
+    private fun setStar(m: JSONObject) {
+        val id = m.optString("id").toLongOrNull()
+        val known = away.getInt("contacts_sig", 0) == phone.contactsSignature()
+        val ok = id != null && phone.setStar(id, m.optBoolean("on"))
+        if (ok && known) away.edit().putInt("contacts_sig", phone.contactsSignature()).apply()
+        push(JSONObject().put("t", "starred").put("id", m.optString("id")).put("on", m.optBoolean("on")).put("ok", ok))
+    }
+
+    private val photoReader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /** The photo being sent in parts, and what it is of. Photo thread only. */
+    private var photoBytes: Pair<String, ByteArray?>? = null
+    /** A part asked for while a call rings or is relayed: it would hold up the sound, as a page would. */
+    private var heldPhoto: JSONObject? = null
+
+    /** One part of a contact's photo (PROTOCOL.md 6, "Photos"). Read and encoded off the GATT thread. */
+    private fun photo(m: JSONObject) {
+        if (relay.active || ringMsg != null) { heldPhoto = m; return }
+        val (id, key, size) = listOf("id", "key", "size").map { m.optString(it) }
+        val part = m.optInt("part")
+        photoReader.execute {
+            val what = "$id $key $size"
+            if (photoBytes?.first != what || part == 0) photoBytes = what to id.toLongOrNull()?.let { phone.photo(it, key, size == "l") }
+            val bytes = photoBytes?.second
+            val answer = JSONObject().put("t", "photo").put("id", id).put("key", key).put("size", size)
+            val from = part * PHOTO_PART
+            if (bytes == null || from !in bytes.indices) answer.put("none", true)
+            else answer.put("part", part).put("parts", (bytes.size + PHOTO_PART - 1) / PHOTO_PART)
+                .put("data", android.util.Base64.encodeToString(bytes, from, minOf(PHOTO_PART, bytes.size - from), android.util.Base64.NO_WRAP))
+            gatt.post { if (relay.active || ringMsg != null) heldPhoto = m else push(answer) }
+        }
     }
 
     private fun sendText(m: JSONObject) {
@@ -535,6 +574,8 @@ class BridgeService : Service() {
         const val CHANNEL = "link"
         const val ACTION_UNLINK = "app.ibridge.UNLINK"
         const val PAGE_BYTES = 40_000
+        /** Raw bytes per photo record: small, so a ringing call or a text is not kept waiting behind it. */
+        const val PHOTO_PART = 15_000
         /** Away keys sent as id lists after `hello`, and their message types. */
         val AWAY_IDS = listOf("read" to "sms.read", "gone" to "sms.gone", "callsGone" to "calls.gone")
 

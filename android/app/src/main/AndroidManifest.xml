@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <!-- Contacts -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Only the star: a favorite set on the iPhone -->
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <!-- Nearby devices: Android is the GATT peripheral -->
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />

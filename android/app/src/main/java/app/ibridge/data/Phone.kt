@@ -3,11 +3,14 @@ package app.ibridge.data
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -18,8 +21,10 @@ import android.provider.ContactsContract.CommonDataKinds.Phone as PhoneKind
 import android.provider.Telephony
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /** Reads the phone's texts, calls, contacts and status as PROTOCOL.md section 6 items. */
@@ -226,6 +231,7 @@ class Phone(private val context: Context) {
     fun contactsAfter(afterId: Long, limit: Int): List<JSONObject> {
         if (!has(Manifest.permission.READ_CONTACTS)) return emptyList()
         val byId = LinkedHashMap<Long, JSONObject>()
+        val looks = looks()
         resolver.query(
             PhoneKind.CONTENT_URI, arrayOf(PhoneKind.CONTACT_ID, PhoneKind.DISPLAY_NAME, PhoneKind.NUMBER, PhoneKind.TYPE, PhoneKind.LABEL),
             "${PhoneKind.CONTACT_ID} > ?", arrayOf(afterId.toString()), "${PhoneKind.CONTACT_ID} ASC",
@@ -234,7 +240,9 @@ class Phone(private val context: Context) {
                 val id = c.getLong(0)
                 if (id !in byId && byId.size == limit) break
                 val item = byId.getOrPut(id) {
+                    val look = looks[id]
                     JSONObject().put("id", id.toString()).put("name", c.getString(1).orEmpty()).put("phones", JSONArray())
+                        .putOpt("star", if (look?.star == true) true else null).putOpt("photo", look?.photo)
                 }
                 val label = PhoneKind.getTypeLabel(context.resources, c.getInt(3), c.getString(4)).toString()
                 item.getJSONArray("phones").put(JSONObject().put("n", c.getString(2).orEmpty()).put("label", label))
@@ -242,6 +250,70 @@ class Phone(private val context: Context) {
         }
         return byId.values.toList()
     }
+
+    /** What a contact looks like beyond its name: the star, and a key that changes with its photo. */
+    private data class Look(val star: Boolean, val photo: String?)
+
+    /** Contacts with a star or a photo. Photo key: the display photo's file id, else the thumbnail row and its version. */
+    private fun looks(only: Long? = null): Map<Long, Look> {
+        val c = ContactsContract.Contacts._ID
+        val versions = HashMap<Long, Int>()
+        val out = HashMap<Long, Look>()
+        resolver.query(
+            ContactsContract.Data.CONTENT_URI, arrayOf(ContactsContract.Data._ID, ContactsContract.Data.DATA_VERSION),
+            "${ContactsContract.Data.MIMETYPE} = ?" + (only?.let { " AND ${ContactsContract.Data.CONTACT_ID} = $it" } ?: ""),
+            arrayOf(ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE), null,
+        )?.use { while (it.moveToNext()) versions[it.getLong(0)] = it.getInt(1) }
+        resolver.query(
+            ContactsContract.Contacts.CONTENT_URI,
+            arrayOf(c, ContactsContract.Contacts.STARRED, ContactsContract.Contacts.PHOTO_ID, ContactsContract.Contacts.PHOTO_FILE_ID),
+            only?.let { "$c = $it" } ?: "${ContactsContract.Contacts.STARRED} = 1 OR ${ContactsContract.Contacts.PHOTO_ID} IS NOT NULL", null, null,
+        )?.use {
+            while (it.moveToNext()) {
+                val photo = when {
+                    !it.isNull(3) && it.getLong(3) > 0 -> "f${it.getLong(3)}"
+                    !it.isNull(2) && it.getLong(2) > 0 -> "t${it.getLong(2)}.${versions[it.getLong(2)] ?: 0}"
+                    else -> null
+                }
+                out[it.getLong(0)] = Look(it.getInt(1) == 1, photo)
+            }
+        }
+        return out
+    }
+
+    /** The only write to contacts: the star, on every account's copy. False when the contact is gone or not allowed. */
+    fun setStar(id: Long, on: Boolean): Boolean {
+        if (!has(Manifest.permission.WRITE_CONTACTS)) return false
+        val values = android.content.ContentValues().apply { put(ContactsContract.Contacts.STARRED, if (on) 1 else 0) }
+        return runCatching {
+            resolver.update(ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id), values, null, null) > 0
+        }.getOrDefault(false)
+    }
+
+    /**
+     * A contact's photo as JPEG: a 160 px square, or ([large]) up to 720 px. Null when it has none, or a newer one than
+     * [key]. Slow: never on the GATT thread.
+     */
+    fun photo(id: Long, key: String, large: Boolean): ByteArray? = runCatching {
+        if (!has(Manifest.permission.READ_CONTACTS) || looks(id)[id]?.photo != key) return null
+        val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id)
+        val raw = ContactsContract.Contacts.openContactPhotoInputStream(resolver, uri, true)?.use { it.readBytes() } ?: return null
+        val box = if (large) 720 else 160
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+        val least = minOf(bounds.outWidth, bounds.outHeight)
+        val opts = BitmapFactory.Options().apply { inSampleSize = maxOf(1, Integer.highestOneBit(maxOf(1, least / box))) }
+        val full = BitmapFactory.decodeByteArray(raw, 0, raw.size, opts) ?: return null
+        val shown = if (large) {
+            val k = minOf(1f, box.toFloat() / maxOf(full.width, full.height))
+            Bitmap.createScaledBitmap(full, maxOf(1, (full.width * k).toInt()), maxOf(1, (full.height * k).toInt()), true)
+        } else {
+            val side = minOf(full.width, full.height)
+            val square = Bitmap.createBitmap(full, (full.width - side) / 2, (full.height - side) / 2, side, side)
+            if (side > box) Bitmap.createScaledBitmap(square, box, box, true) else square
+        }
+        ByteArrayOutputStream().also { shown.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+    }.onFailure { Log.w("iBridge", "photo failed: ${it.javaClass.simpleName}") }.getOrNull()
 
     fun contactsCountAfter(afterId: Long): Int {
         if (!has(Manifest.permission.READ_CONTACTS)) return 0
@@ -260,6 +332,7 @@ class Phone(private val context: Context) {
             )?.use { c ->
                 while (c.moveToNext()) for (i in 0 until 5) h = 31 * h + (c.getString(i)?.hashCode() ?: 0)
             }
+            h = 31 * h + looks().hashCode()
         }
         return h
     }

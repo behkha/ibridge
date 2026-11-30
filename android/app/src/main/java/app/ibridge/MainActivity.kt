@@ -1,5 +1,7 @@
 package app.ibridge
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -74,7 +76,15 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumes.intValue++
         BridgeService.start(this)
+        // Contacts were allowed before iBridge could set stars: Android grants the rest of the group without a dialog.
+        if (!starAsked && granted(Manifest.permission.READ_CONTACTS) && !granted(Manifest.permission.WRITE_CONTACTS)) {
+            starAsked = true
+            requestPermissions(arrayOf(Manifest.permission.WRITE_CONTACTS), 0)
+        }
     }
+
+    private var starAsked = false
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     private fun openAppSettings() = startActivity(
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
@@ -143,7 +153,7 @@ class MainActivity : ComponentActivity() {
             when {
                 r.item == Item.BATTERY -> askBattery()
                 r.state == RowState.DENIED && !r.askAgain -> openAppSettings()
-                else -> { Setup.markAsked(this, r.item); request.launch(r.item.permissions.toTypedArray()) }
+                else -> { Setup.markAsked(this, r.item); request.launch((r.item.permissions + r.item.optional).toTypedArray()) }
             }
         }
 
