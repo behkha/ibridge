@@ -102,5 +102,8 @@ on Android, `audio: … depth … | gap …, lag mic … send … decode …` on
   would cost their length in delay.
 - Not measured mouth-to-ear (the user preferred real conversations to test sounds); the sums leave out the network and
   the phones' own call paths, which a normal call has too. Users: "works great".
-- Gotcha: unplugging or replugging USB restarts adbd on the Galaxy, which kills the helper and ends a relayed call.
+- Gotcha: unplugging USB restarts adbd on the Galaxy, which kills the helper (init kills adbd's whole
+  cgroup; `setsid nohup` doesn't help, and the shell may not write to any cgroup it could move to; Shizuku and KeyMapper
+  leave it only with root). So a relayed call waits up to 20 s for a new helper and resumes (PROTOCOL §8).
+  Measured 2026-11-30: sound back 5.2 s after a kill, 9.2 s after an unplug; a replug does not restart adbd.
   "Revoke USB debugging authorizations" also revokes iBridge's Wireless debugging pairing (set up again from the app).

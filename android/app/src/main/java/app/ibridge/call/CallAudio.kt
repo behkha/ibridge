@@ -51,8 +51,14 @@ object CallAudio {
         fun onAudioState(state: AudioState)
         fun onHelperEvent(e: JSONObject)
         fun onDownlink(pcm: ByteArray)
-        /** The helper's connection closed: a relay in progress has lost its sound. */
-        fun onHelperClosed()
+        /**
+         * The helper's connection closed: a relay in progress has lost its sound. True when the listener keeps that call
+         * waiting for a new helper (only when [canRestart]): the Galaxy then stays muted until it resumes, or
+         * the listener calls [restoreGalaxy].
+         */
+        fun onHelperClosed(canRestart: Boolean): Boolean
+        /** A call waits for a new helper: starts are retried at once. */
+        val awaitsHelper: Boolean
     }
 
     private val _ui = MutableStateFlow(AudioUi())
@@ -93,23 +99,34 @@ object CallAudio {
 
     fun command(c: JSONObject): Boolean = helper?.takeIf { hello != null }?.command(c) == true
 
-    /** The voice-call volume before the helper turned it down (its `relay` event says), while a relay runs; -1 otherwise. */
-    @Volatile private var relayVolume = -1
+    /** The Galaxy's microphone mute and voice-call volume before a relay took them (its `relay` event says); null otherwise. */
+    data class Galaxy(val micMuted: Boolean, val volume: Int)
+    @Volatile var saved: Galaxy? = null
+        private set
 
     /**
-     * The helper died mid-relay without its own restore (SIGKILL, crash): give the Galaxy its microphone and earpiece back,
-     * or its next calls would be silent. The audio mode needs nothing: Android drops a dead process's mode request.
+     * The helper died mid-relay without its own restore (SIGKILL, crash, adbd restarting on a USB change), and no relay
+     * waits for a new one: give the Galaxy its microphone and earpiece back, or its next calls would be silent. The audio
+     * mode needs nothing: Android drops a dead process's mode request.
      */
-    private fun restoreAfterHelperDeath() {
-        val was = relayVolume.also { relayVolume = -1 }
-        if (was < 0) return
+    fun restoreGalaxy() {
+        val was = saved.also { saved = null } ?: return
         runCatching {
             val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-            am.isMicrophoneMute = false
-            am.setStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL, was, 0)
-            Log.w(TAG, "audio: helper gone mid-relay; microphone and voice volume $was restored here")
+            am.isMicrophoneMute = was.micMuted
+            am.setStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL, was.volume, 0)
+            Log.w(TAG, "audio: helper gone mid-relay; microphone (muted=${was.micMuted}) and voice volume ${was.volume} restored here")
         }.onFailure { Log.w(TAG, "audio: restore after helper death failed: ${it.message}") }
     }
+
+    /** Mutes the Galaxy's microphone if something unmuted it. */
+    fun muteGalaxy() {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        if (am.isMicrophoneMute) return
+        runCatching { am.isMicrophoneMute = true }
+        Log.i(TAG, "audio: microphone was unmuted while waiting for a helper; muted again (${am.isMicrophoneMute})")
+    }
+
     fun uplink(pcm: ByteArray) { helper?.pcm(pcm) }
 
     // ---- pairing (the setup sheet and its notification) ----
@@ -176,10 +193,11 @@ object CallAudio {
 
     /** Failed starts in a row; retries back off 10 s, 30 s, 2 min, then every 10 min while Wi-Fi is on. */
     private var failures = 0
+    private var tlsFailures = 0
 
     private fun scheduleRetry() {
-        val delay = RETRY_S[minOf(failures, RETRY_S.size - 1)]
-        failures++
+        // A replug restarts adbd again in the middle of a start: a waiting call has no 10 s to spare.
+        val delay = if (listener?.awaitsHelper == true) 1 else RETRY_S[minOf(failures++, RETRY_S.size - 1)]
         retry?.cancel(false)
         retry = worker.schedule({ ensure("retry $failures") }, delay, TimeUnit.SECONDS)
         Log.i(TAG, "audio: next start attempt in $delay s")
@@ -255,7 +273,9 @@ object CallAudio {
         if (e.optString("e") == "hello") { candidateHello = e; helloLatch?.countDown(); return }
         if (from !== helper) return // not proven yet
         if (e.optString("e") == "check") { Log.i(TAG, "audio: call paths outside a call: $e"); return }
-        if (e.optString("e") == "relay") relayVolume = if (e.optBoolean("on")) e.optInt("volWas", -1) else -1
+        if (e.optString("e") == "relay") {
+            saved = if (e.optBoolean("on") && e.optInt("volWas", -1) >= 0) Galaxy(e.optBoolean("micWas"), e.optInt("volWas")) else null
+        }
         listener?.onHelperEvent(e)
     }
 
@@ -264,11 +284,12 @@ object CallAudio {
         helper = null
         hello = null
         Log.i(TAG, "audio: helper connection closed")
-        restoreAfterHelperDeath()
-        listener?.onHelperClosed()
+        val waiting = listener?.onHelperClosed(adb.paired && wifi) == true
+        if (!waiting) restoreGalaxy()
         publish()
         retry?.cancel(false)
-        retry = worker.schedule({ ensure("helper gone") }, 3, TimeUnit.SECONDS)
+        // A relayed call is waiting: start a new helper at once (adbd, if it restarted, is up again within a second).
+        retry = worker.schedule({ ensure("helper gone") }, if (waiting) 1 else 3, TimeUnit.SECONDS)
     }
 
     /** Shared with the helper on its command line; app-private, kept across updates (no backup). */
@@ -297,11 +318,13 @@ object CallAudio {
         refused = false
         return try {
             adb.shell(command)
+            tlsFailures = 0
             Log.i(TAG, "audio: $what over Wireless debugging")
             true
         } catch (e: Throwable) {
             Log.w(TAG, "audio: $what failed: ${e.javaClass.simpleName} ${e.message}")
-            if (e is SSLException || e.cause is SSLException) adb.forget() // the phone no longer trusts our key
+            // Twice in a row: the phone no longer trusts our key. Once may be adbd restarting mid-handshake (a USB change).
+            if (e is SSLException || e.cause is SSLException) { if (++tlsFailures >= 2) { tlsFailures = 0; adb.forget() } }
             false
         } finally {
             if (!wasOn) adb.setWireless(false)

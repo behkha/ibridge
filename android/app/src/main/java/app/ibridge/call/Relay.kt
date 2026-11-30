@@ -11,13 +11,15 @@ import java.util.concurrent.atomic.AtomicInteger
  * call → Opus → [send] (stream || seq || opus), and the iPhone's Opus → PCM → helper. A missing uplink frame is
  * silence at the helper; seq gaps are the iPhone's to conceal.
  */
-class Relay(private val stream: Int, private val send: (plain: ByteArray, queued: () -> Unit) -> Unit) {
+class Relay(private val stream: Int, startSeq: Int = 0, private val send: (plain: ByteArray, queued: () -> Unit) -> Unit) {
     /** A frame and when it reached this relay (nanoTime). */
     private class Timed(val at: Long, val data: ByteArray)
     private val down = LinkedBlockingDeque<Timed>()
     private val up = LinkedBlockingDeque<Timed>()
     @Volatile private var running = true
-    private var seq = 0
+    /** The next frame's `seq`: a relay resumed after a helper restart goes on from the last one's. */
+    @Volatile var seq = startSeq and 0xFFFF
+        private set
 
     val sent = AtomicInteger()
     val received = AtomicInteger()

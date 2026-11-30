@@ -94,7 +94,7 @@ object P256 {
         if (x >= p || y >= p) throw ProtocolException(ErrorCode.BAD_PACKET, "key out of range")
         val a = params.curve.a
         val bb = params.curve.b
-        val lhs = y.modPow(BigInteger.TWO, p)
+        val lhs = y.modPow(BigInteger.valueOf(2), p)
         val rhs = x.modPow(BigInteger.valueOf(3), p).add(a.multiply(x)).add(bb).mod(p)
         if (lhs != rhs) throw ProtocolException(ErrorCode.BAD_PACKET, "key not on curve")
         return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), params))

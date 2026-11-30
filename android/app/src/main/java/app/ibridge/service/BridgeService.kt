@@ -69,7 +69,7 @@ class BridgeService : Service() {
         phone = Phone(this)
         startInForeground()
         gatt = Gatt(this, ::engineFor) { Link.setConnected(false); keepRecent(); relay.onLinkDown() }
-        relay = CallRelay(this, gatt, phone, ::push) { sendStatus(force = true) }
+        relay = CallRelay(this, gatt, phone, ::push, { sendStatus(force = true) }, ::answerHeldSyncs)
         gatt.start()
         registerObservers()
         registerReceiver(stateReceiver, IntentFilter().apply {
@@ -157,7 +157,7 @@ class BridgeService : Service() {
     private fun onMessage(m: JSONObject) {
         Log.i(TAG, "← ${m.optString("t")} ${m.optString("kind", m.optString("call"))}")
         when (m.optString("t")) {
-            "hello" -> { keepRecent(); sendStatus(force = true); catchUp(); relay.onHello(); if (ringMsg != null) silenceRinger() }
+            "hello" -> { heldSyncs.clear(); keepRecent(); sendStatus(force = true); catchUp(); relay.onHello(); if (ringMsg != null) silenceRinger() }
             "read" -> {
                 val ids = m.optJSONArray("ids")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).toLongOrNull() } }.orEmpty()
                 Log.i(TAG, "marked ${phone.markRead(ids)} of ${ids.size} texts read")
@@ -248,6 +248,21 @@ class BridgeService : Service() {
         ids.isEmpty() || ids.sorted().chunked(500).map { chunk -> push(JSONObject().put("t", type).put("ids", JSONArray(chunk.map(Long::toString)))) }.all { it }
 
     /**
+     * Reading a page takes up to 2 s on this thread, which also carries a call's sound, and then holds the link: while a
+     * call rings or is relayed the iPhone's `sync` waits (PROTOCOL.md 8). Last one per kind.
+     */
+    private val heldSyncs = LinkedHashMap<String, JSONObject>()
+
+    /** A second later: reading a page first would hold up the `call.end` still queued for the link. */
+    private fun answerHeldSyncs() = gatt.post(delayMs = 1_000) {
+        if (relay.active || ringMsg != null || heldSyncs.isEmpty()) return@post
+        val held = heldSyncs.values.toList()
+        heldSyncs.clear()
+        Log.i(TAG, "answering ${held.size} sync held for a call")
+        held.forEach { sync(it) }
+    }
+
+    /**
      * One page of history (PROTOCOL.md 6, "Sync and cursors"). Full history, oldest first.
      * Pages stop at [limit] items or about 40 KB of JSON, whichever comes first, so a record never
      * nears the 64 KB packet limit. Cursors are "v2:<last id>"; anything else starts over from the
@@ -255,6 +270,7 @@ class BridgeService : Service() {
      */
     private fun sync(m: JSONObject) {
         val kind = m.optString("kind")
+        if (relay.active || ringMsg != null) { heldSyncs[kind] = m; return }
         val limit = m.optInt("limit", 200).coerceIn(1, 200)
         val cursor = if (m.isNull("cursor")) null else m.optString("cursor")
         val afterId = cursor?.takeIf { it.startsWith("v2:") }?.removePrefix("v2:")?.toLongOrNull() ?: 0L
@@ -268,8 +284,7 @@ class BridgeService : Service() {
         var bytes = 0
         for (item in items.take(limit)) {
             val size = item.toString().toByteArray().size
-            // While a call's audio flows, a page holds the link for at most a few connection events (PROTOCOL.md 8).
-            if (page.isNotEmpty() && bytes + size > if (relay.active) AUDIO_PAGE_BYTES else PAGE_BYTES) break
+            if (page.isNotEmpty() && bytes + size > PAGE_BYTES) break
             page += item
             bytes += size
         }
@@ -465,6 +480,7 @@ class BridgeService : Service() {
     private fun onCallEvent(e: CallEvent) {
         when (e.state) {
             "RINGING" -> {
+                relay.onPhoneRinging()
                 val number = e.number ?: return // the first broadcast has no number; the second one does
                 if (ringing?.second == number) return
                 val id = "c${System.currentTimeMillis()}"
@@ -476,8 +492,12 @@ class BridgeService : Service() {
                 silenceRinger()
             }
             "OFFHOOK" -> ringing?.let { (id, _) -> push(JSONObject().put("t", "call.end").put("call", id).put("how", "answered")); ringing = null; ringMsg = null }
-            "IDLE" -> ringing?.let { (id, _) -> push(JSONObject().put("t", "call.end").put("call", id).put("how", "missed")); ringing = null; ringMsg = null }
+            "IDLE" -> {
+                ringing?.let { (id, _) -> push(JSONObject().put("t", "call.end").put("call", id).put("how", "missed")); ringing = null; ringMsg = null }
+                relay.onPhoneIdle()
+            }
         }
+        answerHeldSyncs()
     }
 
     /**
@@ -509,7 +529,6 @@ class BridgeService : Service() {
         const val CHANNEL = "link"
         const val ACTION_UNLINK = "app.ibridge.UNLINK"
         const val PAGE_BYTES = 40_000
-        const val AUDIO_PAGE_BYTES = 4_000
         /** Away keys sent as id lists after `hello`, and their message types. */
         val AWAY_IDS = listOf("read" to "sms.read", "gone" to "sms.gone", "callsGone" to "calls.gone")
 

@@ -1,5 +1,6 @@
 package app.ibridge.service
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.telecom.TelecomManager
@@ -24,6 +25,8 @@ class CallRelay(
     private val phone: Phone,
     private val push: (JSONObject) -> Boolean,
     private val onAudioState: () -> Unit,
+    /** No call is relayed any more. */
+    private val onOver: () -> Unit,
 ) : CallAudio.Listener {
 
     private class Relayed(
@@ -33,6 +36,13 @@ class CallRelay(
         /** Read on the helper's thread for each downlink frame. */
         @Volatile var relay: Relay? = null
         val since = System.currentTimeMillis()
+        /** The helper died mid-call: waiting for a new one to resume the sound, from [nextSeq] on. */
+        @Volatile var waiting = false
+        var nextSeq = 0
+        /** Bumped by every wait, so a wait's timer knows whether it is stale (a replug kills the helper a second time). */
+        var waits = 0
+        /** iBridge asked for its end: a helper that comes back ends it instead of resuming it. */
+        var ending = false
     }
 
     /** Read on the helper's thread for each downlink frame. */
@@ -43,7 +53,7 @@ class CallRelay(
     /** Bumped on every link drop and relink, so a 20 s hang-up timer knows whether it is stale. */
     private var linkEpoch = 0
 
-    /** A call is relayed: pages stay small so audio is never stuck behind one. */
+    /** A call is relayed: `sync` waits until it is over. */
     val active get() = call != null
 
     /** The Galaxy has a call besides one that only rings: dialing, active, held or waiting-over (PreciseCallState 1..6). */
@@ -94,9 +104,7 @@ class CallRelay(
         val c = call
         if (c == null || c.id != m.optString("call")) { push(end(m.optString("call"), "ended")); return }
         Log.i(TAG, "call ${c.id}: hang up from the iPhone")
-        CallAudio.command(JSONObject().put("c", "hangup"))
-        // The helper's idle state finishes it; if the call is already gone, finish now.
-        gatt.post(delayMs = 3_000) { if (call === c) finish(c, "ended") }
+        endCall(c)
     }
 
     fun dtmf(m: JSONObject) {
@@ -120,10 +128,54 @@ class CallRelay(
         gatt.post(delayMs = 20_000) {
             if (call === c && linkEpoch == epoch && gatt.engine?.isLive != true) {
                 Log.w(TAG, "call ${c.id}: iPhone still away; hanging up")
-                CallAudio.command(JSONObject().put("c", "hangup"))
-                gatt.post(delayMs = 3_000) { if (call === c) finish(c, "ended") }
+                endCall(c)
             }
         }
+    }
+
+    /**
+     * Ends the relayed call; without a helper (killed, not back yet) iBridge ends it itself. The helper's idle state or
+     * [onPhoneIdle] finishes it; 3 s later it is finished anyway, after one more try when the helper died meanwhile:
+     * finishing gives the Galaxy its microphone back, which a call still up must not get.
+     */
+    private fun endCall(c: Relayed) {
+        c.ending = true
+        if (!CallAudio.command(JSONObject().put("c", "hangup"))) endWithoutHelper(c)
+        gatt.post(delayMs = 3_000) {
+            if (call !== c) return@post
+            if (c.waiting) endWithoutHelper(c)
+            finish(c, "ended")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun endWithoutHelper(c: Relayed) {
+        @Suppress("DEPRECATION")
+        val ended = phone.has(Manifest.permission.ANSWER_PHONE_CALLS) && context.getSystemService(TelecomManager::class.java).endCall()
+        Log.i(TAG, "call ${c.id}: ended without the helper ($ended)")
+    }
+
+    /** A phone went idle: with no helper to report it, a call that waits for one is over. */
+    @SuppressLint("MissingPermission")
+    fun onPhoneIdle() {
+        val c = call ?: return
+        if (c.waiting && !context.getSystemService(TelecomManager::class.java).isInCall) finish(c, "ended")
+    }
+
+    /** Another call rings while no helper can tell the two apart: the waiting one goes back to the Galaxy, not a stranger to the iPhone. */
+    fun onPhoneRinging() {
+        val c = call ?: return
+        if (c.waiting) { Log.i(TAG, "call ${c.id}: another call rings while waiting for a helper; relay over"); giveBack(c) }
+    }
+
+    /** The call goes back to the Galaxy; with the iPhone away too, nobody hears it, so it ends rather than open the Galaxy's microphone. */
+    private fun giveBack(c: Relayed) { if (gatt.engine?.isLive == true || c.state == null) finish(c, "failed") else endCall(c) }
+
+    /** Telecom may unmute the Galaxy's microphone, and the helper that would mute it again is gone. */
+    private fun keepMuted(c: Relayed) {
+        if (call !== c || !c.waiting) return
+        CallAudio.muteGalaxy()
+        gatt.post(delayMs = 500) { keepMuted(c) }
     }
 
     /** One `AUDIO` plaintext from the iPhone. */
@@ -138,15 +190,53 @@ class CallRelay(
 
     // ---- from the helper ----
 
-    override fun onAudioState(state: AudioState) = gatt.post { onAudioState() }
+    override fun onAudioState(state: AudioState) = gatt.post {
+        onAudioState()
+        val c = call
+        if (state == AudioState.READY && c != null && c.waiting) {
+            if (c.ending) { CallAudio.command(JSONObject().put("c", "hangup")); return@post }
+            // A new helper: take the Galaxy out of the call again, restoring later what it had before the first helper took it.
+            val g = CallAudio.saved
+            val sent = CallAudio.command(JSONObject().put("c", "resume").apply { g?.let { put("micWas", it.micMuted).put("volWas", it.volume) } })
+            Log.i(TAG, "call ${c.id}: new audio helper; resuming the relay ($sent)")
+        }
+    }
 
     override fun onDownlink(pcm: ByteArray) { call?.relay?.onDownlink(pcm) }
 
-    /** The helper is gone: a relayed call has no sound any more. The Galaxy got its microphone and volume back (CallAudio). */
-    override fun onHelperClosed() = gatt.post {
-        galaxy = IDLE
-        call?.let { Log.w(TAG, "call ${it.id}: audio helper gone; relay over"); finish(it, "failed") }
+    /**
+     * The helper was killed (with adbd, on a USB change): a relayed call that had sound waits [HELPER_WAIT_MS] for a new
+     * helper, with the Galaxy still muted, then resumes. Without one in time, or when none can be started
+     * ([canRestart]), it ends and the Galaxy gets its microphone and volume back. (A helper that crashes or is asked to
+     * quit says so first with `relay` off, which ends the call.) Called on CallAudio's thread: true when the call waits.
+     */
+    override fun onHelperClosed(canRestart: Boolean): Boolean {
+        val c = call
+        val wait = canRestart && c != null && (c.relay != null || c.waiting)
+        gatt.post {
+            val ringing = galaxy.first in 5..6 // another call: see onPhoneRinging
+            galaxy = IDLE
+            // The call ended in between, taking it for one with a helper: the Galaxy is still muted.
+            if (call !== c || c == null) { if (wait) CallAudio.restoreGalaxy(); return@post }
+            if (!wait) { Log.w(TAG, "call ${c.id}: audio helper gone; relay over"); giveBack(c); return@post }
+            c.relay?.let { it.stop(); c.nextSeq = it.seq }
+            c.relay = null
+            if (c.waiting) return@post // the new helper died before it resumed: the first wait's time goes on
+            c.waiting = true
+            val n = ++c.waits
+            Log.w(TAG, "call ${c.id}: audio helper gone; waiting up to ${HELPER_WAIT_MS / 1000} s for a new one")
+            if (ringing) { onPhoneRinging(); return@post }
+            keepMuted(c)
+            gatt.post(delayMs = HELPER_WAIT_MS) {
+                if (call !== c || !c.waiting || c.waits != n || c.ending) return@post
+                Log.w(TAG, "call ${c.id}: no new helper; relay over")
+                giveBack(c)
+            }
+        }
+        return wait
     }
+
+    override val awaitsHelper get() = call?.waiting == true
 
     override fun onHelperEvent(e: JSONObject) = gatt.post {
         when (e.optString("e")) {
@@ -155,9 +245,10 @@ class CallRelay(
                 val c = call
                 val err = e.optString("err")
                 if (e.optBoolean("on") && c != null && c.relay == null) {
-                    c.relay = Relay(c.stream) { plain, queued -> gatt.post { queued(); gatt.sendAudio(plain) } }.also { it.start() }
+                    c.relay = Relay(c.stream, c.nextSeq) { plain, queued -> gatt.post { queued(); gatt.sendAudio(plain) } }.also { it.start() }
                     gatt.setFastLink(true)
-                    Log.i(TAG, "call ${c.id}: audio flowing")
+                    Log.i(TAG, "call ${c.id}: audio flowing${if (c.waiting) " again" else ""}")
+                    c.waiting = false
                 } else if (!e.optBoolean("on")) {
                     if (err.isNotEmpty()) Log.w(TAG, "call ${c?.id}: audio failed: $err")
                     // The helper stopped by itself and gave the Galaxy its call back: no silent call on the iPhone.
@@ -208,9 +299,11 @@ class CallRelay(
         call = null
         c.relay?.stop()
         gatt.setFastLink(false)
+        if (c.waiting) CallAudio.restoreGalaxy() // no helper took the Galaxy back: it gets its microphone and volume here
         CallAudio.command(JSONObject().put("c", "relay").put("on", false))
         push(end(c.id, how, c.req))
         Log.i(TAG, "call ${c.id}: $how after ${(System.currentTimeMillis() - c.since) / 1000} s")
+        onOver()
     }
 
     private fun stateMsg(c: Relayed) = JSONObject().put("t", "call.state").put("call", c.id).put("state", c.state)
@@ -282,6 +375,8 @@ class CallRelay(
     companion object {
         const val TAG = "iBridge"
         val IDLE = Triple(0, 0, 0)
+        /** How long a relayed call waits for a new helper after the old one died (a restart over Wireless debugging takes ~6 s). */
+        const val HELPER_WAIT_MS = 20_000L
         /** For the debug `AUDIO_TUNE` broadcast. */
         @Volatile var current: CallRelay? = null
             private set

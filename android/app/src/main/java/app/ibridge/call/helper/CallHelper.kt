@@ -39,7 +39,9 @@ import kotlin.system.exitProcess
  * The shell holds what an app cannot: CALL_AUDIO_INTERCEPTION (hear and talk into a cellular call), MODIFY_PHONE_STATE
  * and MODIFY_AUDIO_ROUTING. It serves 127.0.0.1:[Wire.PORT] to iBridge only (its uid, and proof of the secret), answers, places and ends calls, reports the
  * precise call state, and while relaying keeps the Galaxy out of the call (mic muted, MODE_CALL_REDIRECT, voice volume
- * at its minimum), restoring all three when the relay stops, iBridge's socket closes, the call ends or this process dies.
+ * at its minimum), restoring all three when the relay stops, iBridge's socket closes, the call ends or this process exits. Killed outright
+ * (adbd restarting takes its whole cgroup), it restores nothing: iBridge starts a new helper and has it `resume` the
+ * call, or restores the Galaxy itself.
  * It relays only the call iBridge answered or placed: `answer` and `dial` are refused while the Galaxy has another call,
  * and the relay stops when a second call takes the Galaxy.
  * Proven in tools/call-audio-probe (docs/notes/call-audio-spike.md). Call audio is never written anywhere.
@@ -196,6 +198,9 @@ object CallHelper {
             "silence" -> invoke(telecom, "silenceRinger")
             "dial" -> dial(c.optString("to"), c.optString("comp"), c.optString("id"))
             "relay" -> if (!c.optBoolean("on")) Relay.stop("asked") // `answer` and `dial` arm it
+            // An earlier helper died mid-relay (adbd restarted): take over the call it relayed, and restore the Galaxy's
+            // microphone and volume as they were before that helper took them (it left them muted and at the minimum).
+            "resume" -> Relay.arm(if (c.has("micWas")) c.optBoolean("micWas") else null, if (c.has("volWas")) c.optInt("volWas") else null)
             "dtmf" -> Relay.dtmf(c.optString("d").firstOrNull() ?: ' ')
             "tune" -> Relay.tune(c)
             "check" -> { lastState = null; check() } // iBridge accepted this connection: the next poll sends it the state
@@ -332,9 +337,14 @@ object CallHelper {
             log("tune: upPrime $upPrime upSpare $upSpare trackFrames $trackFrames (track took ${got ?: "-"})")
         }
 
+        /** What [restore] gives back on a resumed relay, instead of what the Galaxy has now. */
+        private var micBefore: Boolean? = null
+        private var volBefore: Int? = null
+
         /** Starts at once when a call is dialing, alerting, active or held; otherwise when one is. */
-        @Synchronized fun arm() {
+        @Synchronized fun arm(micWas: Boolean? = null, volWas: Int? = null) {
             if (running) return
+            micBefore = micWas; volBefore = volWas
             armed = true
             log("relay armed")
             lastState?.let { onState(it) }
@@ -354,8 +364,9 @@ object CallHelper {
 
         private fun start() {
             armed = false
-            micWas = isTrue(invoke(audio, "isMicrophoneMuted"))
-            volWas = (invoke(audio, "getStreamVolume", STREAM_VOICE_CALL) as? Int) ?: -1
+            micWas = micBefore ?: isTrue(invoke(audio, "isMicrophoneMuted"))
+            volWas = volBefore ?: (invoke(audio, "getStreamVolume", STREAM_VOICE_CALL) as? Int) ?: -1
+            micBefore = null; volBefore = null
             // Mode and volume first: changing them stalls the downlink read once (up to 300 ms).
             setMicMute(true)
             setMode(MODE_CALL_REDIRECT)
@@ -373,12 +384,13 @@ object CallHelper {
             loops.forEach { it.start() }
             Thread({ statsLoop(g) }, "ibridge-stats").apply { isDaemon = true; start() }
             log("relay on (opened in ${SystemClock.elapsedRealtime() - t0} ms; mic was muted=$micWas, voice volume was $volWas)")
-            event(JSONObject().put("e", "relay").put("on", true).put("volWas", volWas))
+            event(JSONObject().put("e", "relay").put("on", true).put("micWas", micWas == true).put("volWas", volWas))
         }
 
         /** [err] tells iBridge the audio path broke (it ends the call on the iPhone as failed). */
         @Synchronized fun stop(why: String, err: String? = null) {
             armed = false
+            micBefore = null; volBefore = null
             if (!running) { restore(); return }
             running = false
             // stop() unblocks a read or write in progress; the loops are let go (at most 500 ms each) before release.
