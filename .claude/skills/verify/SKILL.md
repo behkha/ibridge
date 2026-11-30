@@ -62,7 +62,7 @@ $A shell dumpsys bluetooth_manager | grep -A1 mAdvertisingServiceUuids          
 
 ## 2d. History sync speed
 - Android logs one line per page: `page sms: 147 items, 39978 B, read 110 count 2 pack 4 ms, 9333 B sent in 95 ms` (JSON size, then the bytes on the link); the iPhone logs `page sms: … applied in N ms`. `link: MTU 517` must come before `central claimed the link`: at MTU 23 everything goes in 20-byte chunks, at 12 KB/s instead of 90.
-- Again without pairing again: `$A shell am broadcast -a app.ibridge.SYNC_AGAIN -n app.ibridge.android/app.ibridge.service.HelperCommandReceiver --el from 0` makes the iPhone fetch the texts after that sms id again (0: all). The iPhone must be live, with iBridge on screen for a fair number.
+- Again without pairing again: `$A shell am broadcast -a app.ibridge.SYNC_AGAIN -n app.ibridge.android/app.ibridge.service.HelperCommandReceiver --el from 0` makes the iPhone fetch the texts after that sms id again (0: all). Only while no sync runs. The iPhone must be live, with iBridge on screen for a fair number.
 
 ## 3. iOS (no Xcode here)
 Push to `main` of the public repo behkha/ibridge; `.github/workflows/build.yml` builds the Simulator app with XcodeGen and runs `scripts/ios-screenshots.sh` (Main, A-Calls, A-Persian, Conversation(-fa), Keypad, Contacts, Settings(-fa), Pairing(-code) via `-demo`). Runner macos-26 (Xcode 26, system Liquid Glass bars); compiler errors print in the Build step.

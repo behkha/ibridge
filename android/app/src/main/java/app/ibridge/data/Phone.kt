@@ -72,7 +72,14 @@ class Phone(private val context: Context) {
     private fun mayBeContact(addr: String): Boolean {
         val ends = endings ?: runCatching {
             resolver.query(PhoneKind.CONTENT_URI, arrayOf(PhoneKind.NUMBER), null, null, null)?.use { c ->
-                buildSet { while (c.moveToNext()) ending(c.getString(0).orEmpty()).let { e -> if (e.isNotEmpty()) add(e) } }
+                buildSet {
+                    while (c.moveToNext()) {
+                        val n = c.getString(0).orEmpty()
+                        add(ending(n))
+                        add(ending(n.takeWhile { it.isDigit() || it in "+()-./" || it.isWhitespace() })) // without an extension
+                    }
+                    remove("")
+                }
             }
         }.getOrNull()?.also { endings = it } ?: return true
         val e = ending(addr)
@@ -82,7 +89,10 @@ class Phone(private val context: Context) {
     /** Letters become keypad digits, as in Android's own matching. */
     private fun ending(number: String) = PhoneNumberUtils.normalizeNumber(number).takeLast(ENDING)
 
-    fun forgetNames() { endings = null; names.clear() }
+    fun forgetNames() { forgetEndings(); names.clear() }
+
+    /** Contacts may have changed: the next unknown sender is checked against them as they are then. */
+    fun forgetEndings() { endings = null }
 
     // ---- SIM slots ----
 

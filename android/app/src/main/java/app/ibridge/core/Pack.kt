@@ -9,6 +9,8 @@ import java.util.zip.Deflater
  */
 object Pack {
     const val DEFLATED: Byte = 0x01
+    /** The iPhone refuses a record that unpacks to this or more. */
+    const val LIMIT = 1 shl 18
 
     fun deflate(json: ByteArray): ByteArray {
         val d = Deflater(Deflater.BEST_COMPRESSION, true) // true: raw, what Apple calls zlib

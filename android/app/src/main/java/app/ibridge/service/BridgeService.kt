@@ -29,6 +29,7 @@ import app.ibridge.R
 import app.ibridge.call.CallAudio
 import app.ibridge.core.Link
 import app.ibridge.core.LinkEngine
+import app.ibridge.core.Pack
 import app.ibridge.core.Pairing
 import app.ibridge.data.Phone
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +115,7 @@ class BridgeService : Service() {
         observerThread.quitSafely()
         contactsWorker.shutdownNow()
         historyWorker.shutdownNow()
+        again = null
         super.onDestroy()
     }
 
@@ -335,7 +337,7 @@ class BridgeService : Service() {
         val counted = System.nanoTime()
         val json = JSONObject().put("t", "page").put("kind", kind).put("items", JSONArray(page))
             .put("cursor", "v2:$last").put("more", more).put("left", left).toString().toByteArray()
-        val plain = if (m.optBoolean("z")) app.ibridge.core.Pack.deflate(json) else json
+        val plain = if (m.optBoolean("z") && json.size < Pack.LIMIT) Pack.deflate(json) else json
         fun ms(a: Long, b: Long) = (b - a) / 1_000_000
         val what = "page $kind: ${page.size} items, ${json.size} B, read ${ms(started, read)} count ${ms(read, counted)} pack ${ms(counted, System.nanoTime())} ms"
         return Gatt.Page(m, plain, what)
@@ -523,6 +525,7 @@ class BridgeService : Service() {
     /** Contacts sync accounts touch the store often: look at most every 10 s, and only tell the iPhone on a real change. */
     private val contactsObserver = object : ContentObserver(observerHandler) {
         override fun onChange(selfChange: Boolean) = gatt.post {
+            phone.forgetEndings()
             if (contactsCheckDue) return@post
             contactsCheckDue = true
             gatt.post(delayMs = 10_000) { contactsCheckDue = false; checkContacts() }
@@ -626,7 +629,7 @@ class BridgeService : Service() {
         const val CHANNEL = "link"
         const val ACTION_UNLINK = "app.ibridge.UNLINK"
         const val PAGE_BYTES = 40_000
-        /** Raw bytes per photo record: the link carries 5 to 12 kB/s, and a ringing call or a text waits behind one. */
+        /** Raw bytes per photo record: a ringing call or a text waits behind one (about 60 ms at the link's full MTU, 0.5 s at 23). */
         const val PHOTO_PART = 5_000
         /** Away keys sent as id lists after `hello`, and their message types. */
         val AWAY_IDS = listOf("read" to "sms.read", "gone" to "sms.gone", "callsGone" to "calls.gone")
