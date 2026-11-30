@@ -293,7 +293,7 @@ private struct PhoneCard: View {
         let linked = store.link == .linked
         let ink = linked ? Color(hex: 0x0F4D31) : Palette.ink
         VStack(alignment: .leading, spacing: 12) {
-            LinkGlyph(linked: linked, color: linked ? Palette.linked : Palette.secondary).scaleEffect(1.6, anchor: .leading).frame(height: 16)
+            LinkGlyph(linked: linked, color: linked ? Palette.linked : Palette.secondary, round: 3).scaleEffect(1.6, anchor: .leading).frame(height: 16)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.app(22, .semibold))
                 Text(detail).font(.app(15)).foregroundStyle(linked ? ink : Palette.caption)
@@ -303,7 +303,7 @@ private struct PhoneCard: View {
                     HStack {
                         Text(kind)
                         Spacer(minLength: 8)
-                        Text("\(run.done.formatted()) of \((run.done + run.left).formatted())").monospacedDigit()
+                        Text("\(run.done.formatted()) of \((run.done + run.left).formatted())").tabularDigits()
                     }
                     .font(.app(15))
                     ProgressFill(value: Double(run.done) / Double(max(run.done + run.left, 1)), color: linked ? Palette.linked : Palette.secondary)

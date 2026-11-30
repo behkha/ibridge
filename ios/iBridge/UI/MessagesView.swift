@@ -67,7 +67,7 @@ private struct ThreadCell: View {
                     Text(row.title == row.addr ? Fmt.ltr(Fmt.phone(row.title)) : Fmt.digits(row.title)).font(.app(Font.isPersian ? 16 : 17, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Spacer(minLength: 0)
                     if row.pinned {
-                        Image(systemName: "pin.fill").font(.system(size: 13)).foregroundStyle(Palette.accent).accessibilityLabel("Pinned")
+                        Image(systemName: "pin.fill").font(.system(size: 13)).foregroundStyle(Palette.accent).accessibilityLabel("Pinned").padding(.trailing, -3)
                     }
                     Text(Fmt.when(row.last.ts)).font(.app(Font.isPersian ? 14 : 15)).foregroundStyle(Palette.secondary)
                 }
@@ -87,7 +87,7 @@ private struct ThreadCell: View {
                 }
             }
             .padding(.bottom, Font.isPersian ? 8 : 10)
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.separator).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(row.pinned ? Color(hex: 0xDDE6FA) : Palette.separator).frame(height: 1) }
         }
         .padding(.horizontal, 16).padding(.top, Font.isPersian ? 8 : 10)
         .contentShape(Rectangle())
@@ -196,7 +196,7 @@ struct ConversationView: View {
                     .environment(\.layoutDirection, .leftToRight)
             }
         }
-        .padding(.horizontal, 60).padding(.bottom, 8)
+        .padding(.horizontal, 60).padding(.top, -10).padding(.bottom, 8)
         .accessibilityElement(children: .combine)
         if let contact = store.contact(for: addr) {
             NavigationLink(value: Route.contact(contact.id)) { lines }.buttonStyle(.plain)
@@ -241,6 +241,7 @@ private struct PinBar: View {
             }
             .padding(.horizontal, 16).frame(height: 52)
             .background(Color.white)
+            .overlay(alignment: .top) { Rectangle().fill(Palette.separator).frame(height: 1) }
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.separator).frame(height: 1) }
             .contentShape(Rectangle())
         }

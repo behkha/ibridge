@@ -57,6 +57,11 @@ extension Font {
     }
 }
 
+extension Text {
+    /// Not in Persian: Vazirmatn's tabular digits stand apart.
+    func tabularDigits() -> Text { Font.isPersian ? self : monospacedDigit() }
+}
+
 enum Fmt {
     /// "14:08" today, "Yesterday", a weekday this week, else a short date. 24-hour as in the mockups.
     static func when(_ d: Date) -> String {
@@ -155,6 +160,7 @@ enum Fmt {
     /// The name to show under a small avatar: the first word that isn't a title like "Dr.".
     static func firstName(_ title: String) -> String {
         let words = title.split(separator: " ").map(String.init)
+        if words.count > 2 { return title } // "Dr. Moradi Clinic": one word of it says too little
         return words.first { !$0.hasSuffix(".") } ?? title
     }
 }

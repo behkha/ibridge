@@ -35,6 +35,6 @@ shot Pairing-code -demo pairing-code -AppleLanguages "(en)" -AppleLocale en_US
 for s in pins pins-chat sync sync-paused sync-offline settings-sync contacts-page contacts-plain; do
   shot "F3-$s" -demo "$s" -AppleLanguages "(en)" -AppleLocale en_US
 done
-for s in pins sync settings-sync contacts contacts-page; do
+for s in pins pins-chat sync settings-sync contacts contacts-page contacts-plain; do
   shot "F3-$s-fa" -demo "$s" -AppleLanguages "(fa)" -AppleLocale fa_IR
 done

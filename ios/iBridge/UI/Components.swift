@@ -37,7 +37,7 @@ struct LinkPill: View {
                 case .linked:
                     LinkGlyph(linked: true, color: Palette.linked)
                     if let p = store.syncProgress {
-                        Text(store.syncPaused ? "Paused \(Fmt.percent(p))" : "Syncing \(Fmt.percent(p))").monospacedDigit()
+                        Text(store.syncPaused ? "Paused \(Fmt.percent(p))" : "Syncing \(Fmt.percent(p))").tabularDigits()
                     } else {
                         Text(store.peerName).environment(\.layoutDirection, .leftToRight)
                     }
@@ -99,10 +99,11 @@ struct LinkPill: View {
 struct ProgressFill: View {
     var value: Double
     var color: Color
+    var round: CGFloat = 0
 
     var body: some View {
         GeometryReader { g in
-            Rectangle().fill(color).frame(width: g.size.width * value)
+            UnevenRoundedRectangle(bottomTrailingRadius: round, topTrailingRadius: round).fill(color).frame(width: g.size.width * value)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityHidden(true)

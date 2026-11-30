@@ -34,6 +34,13 @@ extension View {
     }
 }
 
+private extension View {
+    /// iOS 26 darkens a scroll view's edge under the bar; the poster runs up to the screen's edge as it is.
+    @ViewBuilder func flatTop() -> some View {
+        if #available(iOS 26, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
+    }
+}
+
 /// The photo of a row opens the contact; the rest of the row keeps its own tap.
 struct PhotoTap: View {
     var contact: Contact?
@@ -149,11 +156,13 @@ struct ContactPage: View {
                 }
             }
         }
+        .flatTop()
         .ignoresSafeArea(edges: .top)
         .background(Color.white)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarColorScheme(image == nil ? .dark : nil, for: .navigationBar) // white status bar on the contact's colour
         .toolbar(.hidden, for: .tabBar)
         .confirmationDialog(c.name, isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible, presenting: picking) { purpose in
             ForEach(Array(c.phones.enumerated()), id: \.offset) { _, p in
