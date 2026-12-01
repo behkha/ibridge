@@ -113,7 +113,7 @@ struct CallScreen: View {
         let contact = store.contact(for: call.addr)
         if let image = store.photos.image(contact, large: true) {
             // An overlay: a filling image must not widen the page.
-            Color.black.overlay { Image(uiImage: image).resizable().scaledToFill().blur(radius: 50, opaque: true) }
+            Color.black.overlay { Image(uiImage: image).resizable().scaledToFill().blur(radius: 34, opaque: true) }
                 .overlay(Color.black.opacity(0.5))
                 .clipped()
         } else {
