@@ -12,6 +12,7 @@ struct PairingView: View {
     /// Who we are linking to (the QR carries the Android phone's name), until it is linked or stops with an error.
     @State private var linking: String? = ["pairing-card", "pairing-linking"].contains(Demo.scenario()?.name) ? "Galaxy S21 Ultra" : nil
     @State private var start: PairingStart?
+    @State private var startedAt = Date.distantPast
     /// The QR scanned last: ignored while its error shows, so the camera doesn't retry it every frame.
     @State private var lastQR: String?
     @State private var confirmUnlink = false
@@ -34,6 +35,7 @@ struct PairingView: View {
     }
 
     private func begin(_ start: PairingStart) {
+        if start != self.start { startedAt = Date() }
         self.start = start
         linking = start.name ?? ""
         central?.pair(start)
@@ -41,7 +43,7 @@ struct PairingView: View {
 
     private func cancel() { central?.cancelPairing(); store.pairingError = nil; dismiss() }
 
-    private func switchMode() { typing.toggle(); store.pairingError = nil; linking = nil; lastQR = nil; code = "" }
+    private func switchMode() { central?.cancelPairing(); typing.toggle(); store.pairingError = nil; linking = nil; lastQR = nil; code = "" }
 
     // MARK: camera
 
@@ -104,7 +106,13 @@ struct PairingView: View {
         .buttonStyle(.plain)
     }
 
-    private func retry() { if let start { begin(start) } }
+    /// The same code again; one scanned 4 minutes ago may be renewed on Android by now, so the camera reads it again instead.
+    private func retry() {
+        if let start, Date().timeIntervalSince(startedAt) < 240 { begin(start); return }
+        store.pairingError = nil
+        linking = nil
+        lastQR = nil
+    }
 
     // MARK: typed code
 
@@ -142,15 +150,35 @@ struct PairingView: View {
 
     private var statusCard: StatusCard? {
         if let err = store.pairingError {
-            // The error strings are "What happened. What to do." The first sentence is the title.
-            let parts = err.split(separator: ".", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            return StatusCard(kind: .problem, title: parts.first ?? err, detail: parts.count > 1 ? parts[1] : nil) {
+            // The error strings are "What happened. What to do." The first sentence is the title; a phone's name inside an
+            // isolate may hold dots of its own ("Dr. Ali's S21").
+            let parts = Self.sentences(err)
+            return StatusCard(kind: .problem, title: parts.0, detail: parts.1) {
                 store.pairingError = nil; linking = nil; lastQR = nil // tap to try the same QR again
             }
         }
         guard let name = linking else { return nil }
         let title = name.isEmpty ? String(localized: "Linking to your Android phone") : String(localized: "Linking to \(name)")
         return StatusCard(kind: .working, title: title, detail: String(localized: "Keep both phones close."))
+    }
+}
+
+extension PairingView {
+    /// Splits at the first ". " outside a first-strong isolate.
+    static func sentences(_ s: String) -> (String, String?) {
+        var depth = 0
+        var i = s.startIndex
+        while i < s.endIndex {
+            let c = s[i]
+            if c == "\u{2068}" { depth += 1 } else if c == "\u{2069}" { depth = max(0, depth - 1) }
+            let next = s.index(after: i)
+            if depth == 0, c == ".", next == s.endIndex || s[next] == " " {
+                let detail = s[next...].trimmingCharacters(in: .whitespaces)
+                return (String(s[..<i]), detail.isEmpty ? nil : detail)
+            }
+            i = next
+        }
+        return (s, nil)
     }
 }
 

@@ -40,6 +40,17 @@ final class Central: NSObject {
     private var cardID: UUID?
     /// Pairings in a row the listed phone refused: its code is closed, or it is the wrong phone.
     private var refusals = 0
+    /// Counts pair() calls: a pairing started again leaves the older one's late answers unused.
+    private var tries = 0
+    /// When each QR was first scanned: its token lasts 5 minutes on Android.
+    private var scanned: [Data: Date] = [:]
+    /// When the last central was released; the card waits until it is surely gone.
+    private var centralGone = Date.distantPast
+    /// The phone's name at the last pairing: a typed code lists it on Apple's card as "Android phone".
+    private var lastName: String? {
+        get { UserDefaults.standard.string(forKey: "peer-name") }
+        set { UserDefaults.standard.set(newValue, forKey: "peer-name") }
+    }
     /// Unlinked a moment ago over a live link; its NOT_PAIRED is on the way.
     private var leaving = false
     private var removing = false
@@ -110,20 +121,24 @@ final class Central: NSObject {
         }
         pairing = start
         pairingStarted = Date()
+        tries += 1
+        if case .qr(_, let token, _) = start, scanned[token] == nil { scanned[token] = Date() }
         fromCard = false
         cardID = nil
         ignored = [:]
         disconnect()
         guard list.supported else { connectOrScan(); return }
         expectPhone()
+        let n = tries
         list.ready { [weak self] in
-            if let self, pairing == start { findPhone() }
+            if let self, n == tries, pairing == start { findPhone() }
         }
     }
 
     func cancelPairing() {
         pairing = nil
         queued = nil
+        waits += 1
         if store.peer == nil { disconnect(); manager?.stopScan() }
     }
 
@@ -161,22 +176,26 @@ final class Central: NSObject {
     /// Surely not the phone on Apple's list. A reinstalled iBridge has a new key and the same name.
     private func isOther(_ start: PairingStart) -> Bool {
         guard case .qr(let key, _, let name) = start else { return false }
-        return key != store.dataOwner && !Accessories.shared.has(name: name)
+        return key != store.dataOwner && name != lastName && !Accessories.shared.has(name: name)
     }
 
     private func replacePhone() {
         refusals = 0
         disconnect()
-        remove { [weak self] in self?.openCard() }
+        remove { [weak self] result in
+            guard let self, pairing != nil else { return }
+            // A phone Apple still lists is hidden from the card: say so instead of searching for 30 s.
+            if result == .removed { openCard() } else { notFound() }
+        }
     }
 
     private func openCard() {
         guard let start = pairing else { return }
-        let hadCentral = manager != nil
         stopCentral()
         store.cardOpen = true
         // The card fails while a central is alive, and a released one takes a moment to go.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (hadCentral ? 0.5 : 0)) { [weak self] in self?.showCard(start) }
+        let wait = max(0, 0.5 - Date().timeIntervalSince(centralGone))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.showCard(start) }
     }
 
     private func showCard(_ start: PairingStart) {
@@ -240,28 +259,33 @@ final class Central: NSObject {
     }
 
     private func stopCentral() {
+        if manager != nil { centralGone = Date() }
         disconnect()
         manager?.stopScan()
         manager?.delegate = nil
         manager = nil
     }
 
-    private func remove(_ id: UUID? = nil, then: @escaping () -> Void) {
+    private func remove(_ id: UUID? = nil, then: @escaping (Accessories.Removal) -> Void) {
         removing = true
-        Accessories.shared.remove(id) { [weak self] in
+        Accessories.shared.remove(id) { [weak self] result in
             guard let self else { return }
             removing = false
+            if result == .removed { refusals = 0 }
             if Accessories.shared.isEmpty { stopCentral() }
-            then()
+            then(result)
             goOn()
         }
     }
 
-    /// After Unlink: once the old phone was told, it leaves Apple's list too. Apple may ask, so only with iBridge on screen.
+    /// After Unlink: once the old phone was told, it leaves Apple's list too. Apple may ask, so only with iBridge on screen;
+    /// a no to Apple's question is the user's answer, anything else is tried again the next time iBridge is open.
     private func tidy() {
         guard forget, retired == nil, store.peer == nil, pairing == nil, !removing, UIApplication.shared.applicationState == .active else { return }
-        forget = false
-        Accessories.shared.ready { [weak self] in self?.remove {} }
+        Accessories.shared.ready { [weak self] in
+            guard let self, forget, !removing else { return }
+            remove { [weak self] result in if result != .failed { self?.forget = false } }
+        }
     }
 
     private func farewellDone() {
@@ -545,6 +569,7 @@ final class Central: NSObject {
                 queued = nil
                 refusals = 0
                 forget = false
+                lastName = peer.name
                 // Re-pairing the same Android replaces its key there. A different phone: the old one keeps waiting until Unlink on it.
                 retired = nil
                 PeerStore.save(peer)
@@ -559,6 +584,7 @@ final class Central: NSObject {
             case .live:
                 log.notice("live")
                 retryDelay = 1
+                refusals = 0
                 store.link = .linked
                 store.session = UUID().uuidString
                 lastKnown = peripheral?.identifier
@@ -632,7 +658,7 @@ final class Central: NSObject {
                 }
             case .pairingClosed where pairing != nil && Accessories.shared.supported:
                 // Only the phone on Apple's list can answer: its code is closed, or the wrong phone was picked.
-                refusals += 1
+                refusals = fromCard ? 2 : refusals + 1
                 notFound()
                 return
             case .pairingClosed where pairing != nil:
@@ -642,14 +668,14 @@ final class Central: NSObject {
                     pairing = nil
                     pairingFailed(String(localized: "Can’t find your Android phone. Keep its pairing code open and nearby."))
                 }
-            case .badProof where fromCard && pairing?.name != nil:
+            case .badProof where fromCard && fresh(pairing):
                 // The scanned code's own phone would have known it: another one was picked on the card.
                 let name = pairing?.name ?? ""
                 pairing = nil
                 pairingFailed(String(localized: "That isn’t \(Fmt.isolate(name)). Try again."), .tryAgain)
                 refusals = 2 // should Apple's question be answered with no, the next pairing asks again
                 disconnect()
-                remove(id) {}
+                remove(id) { _ in }
                 return
             case .codeMismatch, .badProof:
                 if pairing != nil { pairingFailed(String(localized: "The code didn’t match. Check it and try again.")); pairing = nil }
@@ -660,6 +686,12 @@ final class Central: NSObject {
             }
         }
         reconnect()
+    }
+
+    /// A QR scanned within its 5 minutes: a failed proof then means another phone, not a renewed code.
+    private func fresh(_ start: PairingStart?) -> Bool {
+        guard case .qr(_, let token, _)? = start, let at = scanned[token] else { return false }
+        return Date().timeIntervalSince(at) < 270
     }
 
     private static var appState: String {

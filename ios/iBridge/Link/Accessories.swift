@@ -12,6 +12,8 @@ final class Accessories {
     static let shared = Accessories()
 
     enum Answer { case added(UUID?), notFound, closed }
+    /// After [remove]: off the list, kept because the user said no to Apple's question, or not done (no session, an error).
+    enum Removal { case removed, kept, failed }
 
     /// iOS 17 has no card: phones are found by a plain scan.
     let supported: Bool = {
@@ -32,6 +34,8 @@ final class Accessories {
     private var migrating = false
     private var activated = false
     private var waitsForScreen = false
+    /// iBridge has a paired phone (its key is in the Keychain, which outlives a reinstall of the app).
+    private var hasPeer = false
     /// `ASAccessorySession` on iOS 18 and later.
     private var session: AnyObject?
 
@@ -54,6 +58,7 @@ final class Accessories {
     func start(peripheral: UUID?, name: String?, central: @escaping () -> Void) {
         guard supported else { central(); return }
         self.peripheral = peripheral
+        hasPeer = name != nil
         if let name { self.name = name }
         self.central = central
         if known {
@@ -119,17 +124,17 @@ final class Accessories {
         }
     }
 
-    /// Takes every phone off Apple's list, or only [id]. From iOS 26 Apple asks the user first; a no keeps it.
-    func remove(_ id: UUID? = nil, done: @escaping () -> Void) {
-        guard #available(iOS 18.0, *), activated else { done(); return }
-        remove(accessories.filter { id == nil || $0.bluetoothIdentifier == id }, done)
+    /// Takes every phone off Apple's list, or only [id]. From iOS 26 Apple asks the user first.
+    func remove(_ id: UUID? = nil, done: @escaping (Removal) -> Void) {
+        guard #available(iOS 18.0, *), activated else { done(.failed); return }
+        remove(accessories.filter { id == nil || $0.bluetoothIdentifier == id }, .removed, done)
     }
 
     @available(iOS 18.0, *)
-    private func remove(_ list: [ASAccessory], _ done: @escaping () -> Void) {
+    private func remove(_ list: [ASAccessory], _ result: Removal, _ done: @escaping (Removal) -> Void) {
         guard let a = list.first, let s = askSession else {
             known = !isEmpty
-            done()
+            done(result)
             return
         }
         if let id = a.bluetoothIdentifier { removed.insert(id) }
@@ -137,8 +142,12 @@ final class Accessories {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.log.notice("accessories: removed \(a.bluetoothIdentifier?.uuidString.prefix(8) ?? "-", privacy: .public), error \(String(describing: error), privacy: .public)")
-                if error != nil, let id = a.bluetoothIdentifier { self.removed.remove(id) }
-                self.remove(Array(list.dropFirst()), done)
+                var next = result
+                if let error {
+                    if let id = a.bluetoothIdentifier { self.removed.remove(id) }
+                    next = (error as? ASError)?.code == .userCancelled ? .kept : .failed
+                }
+                self.remove(Array(list.dropFirst()), result == .removed ? next : result, done)
             }
         }
     }
@@ -172,10 +181,10 @@ final class Accessories {
             if !isEmpty {
                 known = true
                 allow()
-            } else if known {
-                checkGone()
-            } else if peripheral != nil, central != nil {
+            } else if peripheral != nil, central != nil, !known {
                 migrate()
+            } else {
+                checkGone()
             }
             let blocks = waiting
             waiting = []
@@ -218,8 +227,9 @@ final class Accessories {
         done(cardAdded ? .added(cardID) : answer)
     }
 
-    /// A phone was set up, yet the list is empty: it was removed in Settings while iBridge was closed. Checked twice, and only
-    /// on screen: a wrong answer here would unlink the phone.
+    /// A phone was set up, yet the list is empty: it was removed in Settings while iBridge was closed, or iBridge was
+    /// reinstalled (the Keychain keeps the peer, Apple's list goes with the app). Checked twice, and only on screen: a wrong
+    /// answer here would unlink the phone.
     private func checkGone() {
         guard gone else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
@@ -230,7 +240,9 @@ final class Accessories {
         }
     }
 
-    private var gone: Bool { known && activated && isEmpty && card == nil && UIApplication.shared.applicationState == .active }
+    private var gone: Bool {
+        (known || hasPeer && !migrating && peripheral == nil) && activated && isEmpty && card == nil && UIApplication.shared.applicationState == .active
+    }
 
     private func migrate() {
         guard #available(iOS 18.0, *), let id = peripheral, let s = askSession, !migrating else { return }
