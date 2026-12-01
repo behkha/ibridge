@@ -12,8 +12,10 @@ Mockups: design/mockups/P5-Pairing.html, https://claude.ai/artifact/F9sbJYUpf3Jx
 ## Rules the engine follows
 - No `CBCentralManager` may be alive when the card opens ("CBManager is active with global permissions", error 550): the central is dropped, and made again after. With no phone set up, none is made at launch; with one (`ask-migrated`), it is made in the launch itself, as state restoration needs.
 - The card hides phones already set up, and a linked Galaxy does not advertise: pairing the same phone again never uses it.
-- Peer nil and a phone still on the list (unlinked on Android, or a pairing that failed): it is tried first; silent for 15 s, refusing twice, or clearly another phone (key and name differ): off the list, then the card.
-- Wrong phone picked: its proof fails right after the card: "That isn't X. Try again.", and it leaves the list.
+- Peer nil and a phone still on the list (unlinked on Android, or a pairing that failed): it is tried first; silent for 15 s, refusing twice (once right after the card counts as twice), or clearly another phone (new key, and a name that is neither listed nor the last peer's): off the list, then the card. A no to Apple's question ends in "Can't find X", since the card would hide that phone.
+- Wrong phone picked: its proof fails right after the card, on a QR first seen less than 270 s ago: "That isn't X. Try again.", and it leaves the list.
+- While Apple asks about a removal, no link is started. One subscription and one handshake per link; answers of a link already dropped are ignored.
+- The phone sends its Bluetooth name only while its code is open: without one iOS shows it on the card after 3 sightings (22 s).
 - Removed in the iPhone's Settings: iBridge unlinks by itself. When iBridge was closed meanwhile, an empty list counts only with the app on screen and still empty 3 s later.
 - iOS 17 has no card: pairing as before. iOS 18–25: the card, without the relaunch.
 
@@ -31,8 +33,11 @@ Unlink → the Galaxy says unlinked, gone from Settings › Accessories; scan �
 - The card showed the Galaxy after 22 s: deviceaccessd `no advertised name yet (sighting 1/3), deferring report`, one sighting per 10 s scan. With the name in the scan response: 0.1 s.
 - Swiped away (20:44:44): session `will be persisted`, then `Resurrecting`, `BG-Active`, live at 20:44:50.2, no `badPacket`.
 - Galaxy unlinks (20:58:10): the iPhone's message, then QR → linked without the card in 1.6 s.
-- Galaxy restarts, 3 times: back in 2–6 s. Right after installing the APK once: 30 s (connected, then nothing until the link dropped); not repeated.
+- Galaxy restarts, 3 times: back in 2–6 s (before 4ff549e). Right after installing the APK once: 30 s (connected, then nothing until the link dropped); not repeated.
+- Redmi Note 13 (HyperOS 2), iPhone build installed 21:27 (which one is not known; iBridge had lost its data, so it was a fresh pairing): card 21:35:32 → paired 21:35:50, 18 s with the user's taps. Redmi unlinked, scan again 21:37:52 → live 21:37:54.9 without the card. Reopened 21:37:10: live 0.55 s, no `badPacket`.
+- 4ff549e, installed 21:39:38: launched 21:39:44, restored, live 0.6 s later, no `badPacket`. Unlink and pairing through the card again on it: the user says it linked; the phones were unplugged, log not read. Not run on it: text sync, background relaunch.
 
+Not verified by eye: the dimmed camera behind Apple's card, and the drawn picture on the card and in Settings › Accessories.
 Not tried: a typed code through the card, the card closed or finding nothing, another phone scanned while linked, removal in Settings › Accessories, unlink out of reach, iOS 17–25, Apple's question answered with no.
 
 Logs without a long stream: `idevicesyslog archive <file.tar> --start-time <unix time>`, untar into `x.logarchive`, then `/usr/bin/log show x.logarchive --info --predicate 'subsystem == "app.ibridge"'` (15 s, does not lag the iPhone). Card: `subsystem == "com.apple.AccessorySetupUI"` and `process == "deviceaccessd"`.
