@@ -380,6 +380,7 @@ object CallHelper {
             if (r == null || t == null) { r?.release(); t?.release(); restore(); event(JSONObject().put("e", "relay").put("on", false).put("err", "open failed")); return }
             record = r; track = t
             underrunsBefore = 0
+            downLevel.take(); upLevel.take()
             synchronized(upQueue) { upQueue.clear() }
             running = true
             val g = ++gen
@@ -396,11 +397,13 @@ object CallHelper {
             micBefore = null; volBefore = null
             if (!running) { restore(); return }
             running = false
-            // stop() unblocks a read or write in progress; the loops are let go (at most 500 ms each) before release.
+            // stop() and pause() unblock a read or write in progress; the loops are let go (at most 500 ms each) before release.
+            // The track is paused and flushed, not stopped: what it holds never drains once the call is over (see check()).
             record?.let { runCatching { it.stop() } }
-            track?.let { runCatching { it.stop() } }
+            track?.let { runCatching { it.pause() } }
             loops.filter { it !== Thread.currentThread() }.forEach { it.join(500) }
             loops = emptyList()
+            track?.let { runCatching { it.flush() } }
             record?.release(); track?.release()
             record = null; track = null
             restore()
@@ -498,7 +501,7 @@ object CallHelper {
             val ts = android.media.AudioTimestamp()
             try {
                 log("uplink track: ${t.setBufferSizeInFrames(trackFrames)} of ${t.bufferCapacityInFrames} frames, latency ${trackLatency(t)} ms")
-                t.play()
+                if (live(g)) t.play()
                 while (live(g)) {
                     val frame = synchronized(upQueue) {
                         val size = upQueue.size
@@ -571,8 +574,8 @@ object CallHelper {
             for (v in pcm) { val a = kotlin.math.abs(v.toInt()); sum += a.toDouble() * a; if (a > peak) peak = a }
             n += pcm.size
         }
-        @Synchronized fun take(): String = (if (n == 0) "-" else "${db(kotlin.math.sqrt(sum / n))}/${db(peak.toDouble())}").also { sum = 0.0; n = 0; peak = 0 }
-        private fun db(v: Double) = if (v < 1) "zero" else (20 * kotlin.math.log10(v / 32768)).toInt().toString()
+        @Synchronized fun take(): String = (if (n == 0) "-" else if (peak == 0) "zero" else "${db(kotlin.math.sqrt(sum / n))}/${db(peak.toDouble())}").also { sum = 0.0; n = 0; peak = 0 }
+        private fun db(v: Double) = (20 * kotlin.math.log10(v / 32768)).toInt().toString()
     }
 
     /** Under -40 dBFS: a frame that can be dropped unheard. */
