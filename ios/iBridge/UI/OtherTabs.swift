@@ -239,11 +239,7 @@ struct SettingsView: View {
             }
         }
         .background(Palette.groupedBg)
-        .confirmationDialog("Unlink \(store.peerName)?", isPresented: $confirmUnlink, titleVisibility: .visible) {
-            Button("Unlink", role: .destructive) { central?.unpair() }
-        } message: {
-            Text("This iPhone stops getting texts and calls until you pair again.")
-        }
+        .unlinkDialog($confirmUnlink, store: store) { central?.unpair() }
     }
 
     /// Shown only while calls fall back to the phase-1 alert; the word says what to fix on Android.

@@ -84,6 +84,9 @@ struct PhoneStatus: Codable, Equatable {
     var name: String
 }
 
+/// The button under a pairing that stopped: Apple's card again, the same code again, or unlinking the phone there is.
+enum PairingFix { case connect, tryAgain, unlink }
+
 enum LinkState: Equatable {
     case unpaired
     case connecting

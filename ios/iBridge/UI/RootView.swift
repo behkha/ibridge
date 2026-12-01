@@ -26,8 +26,9 @@ struct RootView: View {
             // The item is the call as it was when the screen opened.
             CallScreen(call: store.activeCall ?? c)
         }
-        .onAppear { if store.peer == nil { pairing = true } } // demo: only the pairing scenarios have no peer
-        .onChange(of: store.peer == nil) { _, unpaired in if unpaired && !store.isDemo { pairing = true } }
+        .onAppear { if store.peer == nil || Demo.scenario()?.name.hasPrefix("pairing") == true { pairing = true } }
+        // Not after the user's own Unlink, which says nothing.
+        .onChange(of: store.peer == nil) { _, unpaired in if unpaired && store.pairingError != nil && !store.isDemo { pairing = true } }
         .alert(store.alert ?? "", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
             Button("OK", role: .cancel) {}
         }

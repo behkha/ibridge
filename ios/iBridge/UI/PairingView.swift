@@ -2,48 +2,60 @@ import AVFoundation
 import SwiftUI
 
 /// Approved P1 "Viewfinder" (canvas page Screens round 2): the camera fills the screen, typing the code is one tap away.
+/// P5-Pairing: after the scan Apple's accessory card opens over the frozen picture, for a phone not set up yet.
 struct PairingView: View {
     @Environment(Store.self) private var store
     @Environment(\.central) private var central
     @Environment(\.dismiss) private var dismiss
     @State private var typing = Demo.scenario()?.name == "pairing-code"
     @State private var code = ""
-    /// Who we are linking to while the handshake runs (the QR carries the Android phone's name).
-    @State private var linking: String?
-    /// The QR that just failed: ignored until it changes or the user taps the error, so the camera doesn't retry it every frame.
-    @State private var failedQR: String?
+    /// Who we are linking to (the QR carries the Android phone's name), until it is linked or stops with an error.
+    @State private var linking: String? = ["pairing-card", "pairing-linking"].contains(Demo.scenario()?.name) ? "Galaxy S21 Ultra" : nil
+    @State private var start: PairingStart?
+    /// The QR scanned last: ignored while its error shows, so the camera doesn't retry it every frame.
     @State private var lastQR: String?
+    @State private var confirmUnlink = false
     private let hasCamera = AVCaptureDevice.default(for: .video) != nil && AVCaptureDevice.authorizationStatus(for: .video) != .denied
+
+    private var busy: Bool { linking != nil && store.pairingError == nil }
 
     var body: some View {
         Group {
             if typing { codeEntry } else { viewfinder }
         }
         .preferredColorScheme(typing ? .light : .dark) // light status bar over the camera
-        .onChange(of: store.pairingError) { if store.pairingError != nil { failedQR = lastQR; linking = nil } }
-        .onChange(of: store.link) { if store.link == .linked { dismiss() } }
+        .onChange(of: store.link) { if store.link == .linked, store.pairingError == nil { dismiss() } }
+        .unlinkDialog($confirmUnlink, store: store, pairing: true) {
+            central?.unpair()
+            store.pairingError = nil
+            linking = nil
+            lastQR = nil // the camera sees the other phone's code again and goes on
+        }
+    }
+
+    private func begin(_ start: PairingStart) {
+        self.start = start
+        linking = start.name ?? ""
+        central?.pair(start)
     }
 
     private func cancel() { central?.cancelPairing(); store.pairingError = nil; dismiss() }
 
-    private func switchMode() { typing.toggle(); store.pairingError = nil; linking = nil; failedQR = nil; code = "" }
+    private func switchMode() { typing.toggle(); store.pairingError = nil; linking = nil; lastQR = nil; code = "" }
 
     // MARK: camera
 
     private var viewfinder: some View {
         ZStack {
             Palette.camera.ignoresSafeArea()
-            QRScanner { text in
-                guard linking == nil, text != failedQR, let start = PairingStart.parse(text), case .qr(_, _, let name) = start else { return }
-                store.pairingError = nil
-                failedQR = nil
+            QRScanner(frozen: store.cardOpen) { text in
+                guard !busy, !confirmUnlink, store.pairingError == nil || text != lastQR, let start = PairingStart.parse(text) else { return }
                 lastQR = text
-                linking = name
-                central?.pair(start)
+                begin(start)
             }
             .ignoresSafeArea()
             if hasCamera {
-                Color.black.opacity(0.45).ignoresSafeArea().allowsHitTesting(false)
+                Color.black.opacity(store.cardOpen ? 0.68 : 0.45).ignoresSafeArea().allowsHitTesting(false)
                 // Extra shade at the top so Cancel and the title stay readable over a bright feed.
                 LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .center)
                     .ignoresSafeArea().allowsHitTesting(false)
@@ -58,27 +70,41 @@ struct PairingView: View {
                     .font(.app(28, .bold)).foregroundStyle(.white).multilineTextAlignment(.center)
                     .padding(.top, 24).padding(.horizontal, 8)
                 Spacer(minLength: 24)
-                Reticle(color: linking == nil ? .white : Palette.scanned).frame(width: 250, height: 250)
+                Reticle(color: busy ? Palette.scanned : .white).frame(width: 250, height: 250)
                     .overlay {
                         if !hasCamera { Text("Camera not available").font(.app(15)).foregroundStyle(.white.opacity(0.8)) }
                     }
                 Spacer(minLength: 24)
                 VStack(spacing: 12) {
                     if let card = statusCard { card }
-                    if linking == nil {
-                        Button(action: switchMode) {
-                            Text("Type code instead").font(.app(17, .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 24).frame(height: 50)
-                                .background(.white.opacity(0.18), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    if !busy { footer }
                 }
+                .opacity(store.cardOpen ? 0 : 1)
             }
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 24)
         }
         .environment(\.colorScheme, .dark)
     }
+
+    @ViewBuilder private var footer: some View {
+        switch store.pairingFix {
+        case .connect: capsule("Connect", filled: true, retry)
+        case .tryAgain: capsule("Try again", filled: true, retry)
+        case .unlink: capsule("Unlink \(Fmt.isolate(store.peerName))", filled: true) { confirmUnlink = true }
+        case nil: capsule("Type code instead", filled: false, switchMode)
+        }
+    }
+
+    private func capsule(_ title: LocalizedStringKey, filled: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.app(17, .semibold)).foregroundStyle(filled ? Palette.ink : .white)
+                .padding(.horizontal, 24).frame(height: 50)
+                .background(filled ? .white : .white.opacity(0.18), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func retry() { if let start { begin(start) } }
 
     // MARK: typed code
 
@@ -96,15 +122,13 @@ struct PairingView: View {
                 CodeBoxes(code: $code)
                 Button {
                     guard let c = PairingStart.normalizeCode(code) else { return }
-                    store.pairingError = nil
-                    linking = ""
-                    central?.pair(.code(c))
+                    begin(.code(c))
                 } label: {
                     Text("Pair").font(.app(17, .semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 52).background(Palette.accent, in: Capsule())
                 }
                 .buttonStyle(FilledButtonStyle())
-                .disabled(PairingStart.normalizeCode(code) == nil || linking != nil)
+                .disabled(PairingStart.normalizeCode(code) == nil || busy)
                 if let card = statusCard { card }
             }
             .padding(.horizontal, 8).padding(.top, 24)
@@ -121,7 +145,7 @@ struct PairingView: View {
             // The error strings are "What happened. What to do." The first sentence is the title.
             let parts = err.split(separator: ".", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             return StatusCard(kind: .problem, title: parts.first ?? err, detail: parts.count > 1 ? parts[1] : nil) {
-                store.pairingError = nil; failedQR = nil // tap to try the same QR again
+                store.pairingError = nil; linking = nil; lastQR = nil // tap to try the same QR again
             }
         }
         guard let name = linking else { return nil }
@@ -223,6 +247,8 @@ private struct Reticle: View {
 
 /// AVFoundation QR reader. Shows a plain panel where there is no camera (the Simulator).
 struct QRScanner: UIViewRepresentable {
+    /// Keeps the last picture.
+    var frozen = false
     var onCode: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
@@ -245,7 +271,10 @@ struct QRScanner: UIViewRepresentable {
         return v
     }
 
-    func updateUIView(_ uiView: PreviewView, context: Context) {}
+    func updateUIView(_ uiView: PreviewView, context: Context) {
+        context.coordinator.onCode = onCode
+        uiView.previewLayer.connection?.isEnabled = !frozen
+    }
 
     static func dismantleUIView(_ uiView: PreviewView, coordinator: Coordinator) { coordinator.session?.stopRunning() }
 
@@ -255,7 +284,7 @@ struct QRScanner: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
-        let onCode: (String) -> Void
+        var onCode: (String) -> Void
         var session: AVCaptureSession?
         init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
 

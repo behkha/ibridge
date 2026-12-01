@@ -251,3 +251,19 @@ extension Store {
         return Palette.tints[i % Palette.tints.count]
     }
 }
+
+extension View {
+    /// The question before Unlink, the same in Settings and on the pairing screen.
+    /// [pairing]: another phone follows at once, and the goodbye to an absent one is given up then.
+    func unlinkDialog(_ shown: Binding<Bool>, store: Store, pairing: Bool = false, unlink: @escaping () -> Void) -> some View {
+        confirmationDialog("Unlink \(store.peerName)?", isPresented: shown, titleVisibility: .visible) {
+            Button("Unlink", role: .destructive, action: unlink)
+        } message: {
+            if store.link == .linked || pairing {
+                Text("This iPhone stops getting texts and calls until you pair again.")
+            } else {
+                Text("This iPhone stops getting texts and calls until you pair again. \(Fmt.isolate(store.peerName)) hears of it when it’s back in reach.")
+            }
+        }
+    }
+}

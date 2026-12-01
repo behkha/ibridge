@@ -32,6 +32,10 @@ shot Settings -demo settings -AppleLanguages "(en)" -AppleLocale en_US
 shot Settings-fa -demo settings -AppleLanguages "(fa)" -AppleLocale fa_IR
 shot Pairing -demo pairing -AppleLanguages "(en)" -AppleLocale en_US
 shot Pairing-code -demo pairing-code -AppleLanguages "(en)" -AppleLocale en_US
+for s in pairing-card pairing-linking pairing-closed pairing-notfound pairing-other; do
+  shot "P5-$s" -demo "$s" -AppleLanguages "(en)" -AppleLocale en_US
+  shot "P5-$s-fa" -demo "$s" -AppleLanguages "(fa)" -AppleLocale fa_IR
+done
 for s in pins pins-chat sync sync-paused sync-offline settings-sync contacts-page contacts-plain; do
   shot "F3-$s" -demo "$s" -AppleLanguages "(en)" -AppleLocale en_US
 done
