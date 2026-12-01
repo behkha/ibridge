@@ -128,8 +128,16 @@ enum Demo {
         store.photos.demo = Dictionary(uniqueKeysWithValues: [(0, 0.06), (1, 0.5), (2, 0.02), (3, 0.58), (5, 0.72), (6, 0.9)].map { i, hue in ("c\(i)", portrait(hue)) }
             .filter { id, _ in store.contacts.contains { $0.id == id } })
         if !s.name.hasPrefix("contacts-none") { for i in [0, 1, 2, 4] where i < store.contacts.count { store.contacts[i].star = true } }
-        if s.name == "contacts-page" { store.demoContact = "c0" }
+        if s.name == "contacts-page" || s.name == "contacts-call" { store.demoContact = "c0" }
         if s.name == "contacts-plain" { store.demoContact = "c4" }
+        // call-screen, call-keypad, call-failed, call-nophoto, call-strip, contacts-call (P4-CallScreen).
+        if s.name.hasPrefix("call-") || s.name == "contacts-call" {
+            let addr = s.name == "call-nophoto" || s.name == "call-failed" ? "+982188204410" : "+989121110001"
+            let active = s.name != "call-screen" && s.name != "call-nophoto"
+            store.activeCall = ActiveCall(id: UUID(), addr: addr, outgoing: true, phase: s.name == "call-failed" ? .failed : active ? .active : .calling,
+                                          since: active ? Date().addingTimeInterval(-72) : nil, muted: s.name == "call-muted")
+            store.callShown = s.name != "call-strip" && s.name != "contacts-call"
+        }
         if s.name == "conversation" { store.demoThread = "+989121110001" }
         store.audioState = s.name == "settings" || s.name == "keypad-text" ? "setup" : "ready"
         if s.name.hasPrefix("keypad") { store.demoNumber = "09121110001" }

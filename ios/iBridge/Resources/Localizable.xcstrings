@@ -890,6 +890,86 @@
           }
         }
       }
+    },
+    "Calling…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال تماس…"
+          }
+        }
+      }
+    },
+    "Call failed": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس برقرار نشد"
+          }
+        }
+      }
+    },
+    "Hide call": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بستن صفحهٔ تماس"
+          }
+        }
+      }
+    },
+    "Hide": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بستن"
+          }
+        }
+      }
+    },
+    "audio": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدا"
+          }
+        }
+      }
+    },
+    "keypad": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شماره‌گیر"
+          }
+        }
+      }
+    },
+    "mute": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بی‌صدا"
+          }
+        }
+      }
+    },
+    "end": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پایان"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

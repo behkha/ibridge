@@ -29,6 +29,17 @@ struct Outgoing: Codable, Equatable {
     var sent: Bool?
 }
 
+/// The call CallKit has on this iPhone, as the call screen shows it. Not stored.
+struct ActiveCall: Equatable, Identifiable {
+    enum Phase { case calling, active, failed }
+    var id: UUID
+    var addr: String
+    var outgoing: Bool
+    var phase = Phase.calling
+    var since: Date?    // connected
+    var muted = false
+}
+
 struct Call: Codable, Identifiable, Equatable {
     var id: String
     var addr: String

@@ -158,6 +158,7 @@ struct ContactPage: View {
         }
         .flatTop()
         .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .top) { CallStrip().padding(.horizontal, 16).padding(.top, 4) }
         .background(Color.white)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)

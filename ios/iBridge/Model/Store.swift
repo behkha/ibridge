@@ -37,6 +37,10 @@ final class Store {
     private(set) var syncProgress: Double?
     /// CallKit has a call. Set by the call manager.
     var inCall = false
+    /// That call, once placed or answered here; a failed one stays a moment. Set by the call manager.
+    var activeCall: ActiveCall?
+    /// Its screen is open; put away, a strip leads back to it.
+    var callShown = false
     /// Android answers no `sync` while a call rings or is relayed (PROTOCOL.md 8).
     var syncPaused: Bool { ringing != nil || inCall }
     /// Pages of a contacts sync still running.

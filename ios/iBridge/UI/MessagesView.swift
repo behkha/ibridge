@@ -119,6 +119,7 @@ struct ConversationView: View {
         let sim = items.last.flatMap { $0.sim > 0 ? $0.sim : nil } ?? store.status?.sims.first?.sim // 0: a queued text on the default SIM
         VStack(spacing: 0) {
             titleLines(title, addr)
+            CallStrip().padding(.horizontal, 16).padding(.top, 4)
             if case .outOfReach(let since) = store.link {
                 OutOfReachStrip(name: store.peerName, since: since,
                                 message: "\(Fmt.isolate(store.peerName)) is out of reach since \(Fmt.time(since)). Texts arrive when it’s back.")
