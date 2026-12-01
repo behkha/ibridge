@@ -81,7 +81,7 @@ struct FlightLayer: View {
                 }
             }
             .ignoresSafeArea()
-            .allowsHitTesting(false)
+            .contentShape(Rectangle()) // no swipe back or tap under a picture that still fades
             .accessibilityHidden(true)
         }
     }

@@ -173,6 +173,7 @@ struct FallingDots: View {
     var color = Palette.away
     /// Plays only the fall, from this moment (Unlink).
     var leaving: Date?
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         let m = Motion.shared
@@ -196,7 +197,7 @@ struct FallingDots: View {
                 ctx.fill(Path(ellipseIn: CGRect(x: (p.x - 337) * scale, y: (p.y - 444) * scale, width: 13.5 * scale, height: 13.5 * scale)), with: .color(color))
             }
         }
-        .environment(\.layoutDirection, .leftToRight)
+        .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
     }
 
     private static func place(_ i: Int, _ t: Double) -> CGPoint {
@@ -320,8 +321,10 @@ struct RollText: View {
     private static func runs(_ s: String) -> [(text: String, digits: Bool)] {
         var out: [(text: String, digits: Bool)] = []
         for c in s {
+            // Alone and unbreakable: a right-to-left run drops a space at its end.
+            if c == " " { out.append(("\u{00A0}", false)); continue }
             let d = c.isNumber || "%٪٫٬.,".contains(c)
-            if let last = out.last, last.digits == d { out[out.count - 1].text.append(c) } else { out.append((String(c), d)) }
+            if let last = out.last, last.digits == d, last.text != "\u{00A0}" { out[out.count - 1].text.append(c) } else { out.append((String(c), d)) }
         }
         return out
     }
@@ -333,8 +336,8 @@ private struct RollDigit: View {
     @State private var start: Date?
 
     var body: some View {
-        Text(text).hidden().overlay {
-            Clip(start: start, length: 0.5) { t in
+        Text(text).opacity(start == nil ? 1 : 0).overlay {
+            if start != nil { Clip(start: start, length: 0.5) { t in
                 ZStack {
                     if let old, t < 0.15 {
                         let p = t / 0.15
@@ -347,7 +350,7 @@ private struct RollDigit: View {
                         .blur(radius: max(0, 2 * (1 - i / 13)))
                 }
                 .fixedSize()
-            }
+            } }
         }
         .onChange(of: text) { was, _ in
             old = was

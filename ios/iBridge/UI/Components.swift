@@ -33,6 +33,7 @@ struct LinkPill: View {
     @State private var width: CGFloat = 0
     @State private var frame = CGRect.zero
     @State private var shown = false
+    @Environment(\.pillOpens) private var opens
 
     var body: some View {
         Button {
@@ -45,6 +46,9 @@ struct LinkPill: View {
             .background { PillLabel().fixedSize().hidden().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 } }
         }
         .buttonStyle(.plain)
+        .opacity(Motion.shared.pill == nil ? 1 : 0) // it is the card now
+        .allowsHitTesting(opens)
+        .accessibilityRemoveTraits(opens ? [] : .isButton)
         .accessibilityLabel(label)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .onAppear {
@@ -56,7 +60,7 @@ struct LinkPill: View {
         .onDisappear { shown = false; play = nil }
         .onChange(of: store.link) { old, new in linkChanged(old, new) }
         .task(id: play) {
-            guard let play, let done = play.linked else { return }
+            guard let play, let done = play.linked, Motion.frozen == nil else { return }
             try? await Task.sleep(for: .seconds(done.timeIntervalSinceNow + PillPlay.tail))
             if !Task.isCancelled { self.play = nil }
         }
@@ -87,6 +91,14 @@ struct LinkPill: View {
         case .connecting: String(localized: "Connecting to \(store.peerName)")
         case .unpaired: String(localized: "Pair with your Android phone")
         }
+    }
+}
+
+private struct PillOpensKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var pillOpens: Bool {
+        get { self[PillOpensKey.self] }
+        set { self[PillOpensKey.self] = newValue }
     }
 }
 
@@ -354,6 +366,7 @@ private struct CopyLabel: View {
             }
         }
         .font(.app(16, .semibold)).foregroundStyle(.white).lineLimit(1)
+        .animation(Motion.calm ? .easeInOut(duration: 0.2) : nil, value: copied)
         .frame(height: 40)
         .background(Palette.fill, in: Capsule())
         .clipShape(Capsule())

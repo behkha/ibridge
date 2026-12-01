@@ -97,6 +97,7 @@ struct ContactPage: View {
     @Environment(Store.self) private var store
     @Environment(\.central) private var central
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.colorScheme) private var scheme
     var id: String
     /// Several numbers: what the one picked is for.
     @State private var picking: Purpose?
@@ -127,6 +128,12 @@ struct ContactPage: View {
                     LinearGradient(stops: [.init(color: Palette.page.opacity(0), location: 0), .init(color: Palette.page.opacity(0.75), location: 0.6), .init(color: Palette.page, location: 0.92)],
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: 190)
+                }
+                .overlay(alignment: .top) {
+                    // White status bar and back key over a bright photo.
+                    if scheme == .dark, image != nil {
+                        LinearGradient(colors: [.black.opacity(0.6), .black.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150)
+                    }
                 }
                 .accessibilityHidden(true)
                 Text(c.name).font(.app(34, .bold)).foregroundStyle(Palette.ink)

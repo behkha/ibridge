@@ -272,6 +272,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 0) {
                 TabHeader(title: "Settings", onPill: onPill) { EmptyView() }
+                    .environment(\.pillOpens, store.peer == nil) // the card is right below
                 if store.peer != nil || leaving != nil {
                     PhoneCard(leaving: leaving.map { (name, $0) }).padding(.horizontal, 16).padding(.top, 4)
                         // Debug: hold the card to measure the link (`bench`, PROTOCOL.md 6); the result shows in an alert.
@@ -361,7 +362,7 @@ private struct CardRow: ViewModifier {
         content
             .opacity(here ? 1 : 0)
             .blur(radius: here ? 0 : 4)
-            .animation(here && !Motion.calm ? .linear(duration: 0.12).delay(0.1 + Double(index) * 0.042) : nil, value: here)
+            .animation(!here ? nil : Motion.calm ? .easeInOut(duration: 0.2) : .linear(duration: 0.12).delay(0.1 + Double(index) * 0.042), value: here)
     }
 }
 

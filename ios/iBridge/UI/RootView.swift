@@ -38,7 +38,7 @@ struct RootView: View {
     }
 
     private func pill() {
-        if store.peer == nil { pairing = true } else if tab != 4 { Motion.shared.openCard() } // Settings has the card already
+        if store.peer == nil { pairing = true } else { Motion.shared.openCard() }
     }
 
     static func styleTabBar() {
@@ -101,6 +101,7 @@ private struct DropCard: View {
     @State private var rows = false
     @State private var full: CGFloat = 0
     @State private var closing = false
+    @AccessibilityFocusState private var focused: Bool
 
     var body: some View {
         GeometryReader { g in
@@ -111,6 +112,7 @@ private struct DropCard: View {
                     .accessibilityLabel("Close").accessibilityAddTraits(.isButton)
                 PhoneCard()
                     .environment(\.cardRows, rows)
+                    .accessibilityFocused($focused)
                     .frame(width: wide)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = $0 }
@@ -130,6 +132,7 @@ private struct DropCard: View {
             Motion.run(.table(Table.cardHeight, 0.215)) { height = 1 }
             Motion.run(.table(Table.dim, 0.183)) { dim = 1 }
             rows = true
+            focused = true
         }
     }
 
