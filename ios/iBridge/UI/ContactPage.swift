@@ -97,6 +97,7 @@ struct ContactPage: View {
     @Environment(Store.self) private var store
     @Environment(\.central) private var central
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.colorScheme) private var scheme
     var id: String
     /// Several numbers: what the one picked is for.
     @State private var picking: Purpose?
@@ -104,7 +105,7 @@ struct ContactPage: View {
     private enum Purpose { case call, text }
 
     var body: some View {
-        if let c = store.contacts.first(where: { $0.id == id }) { page(c) } else { Color.white }
+        if let c = store.contacts.first(where: { $0.id == id }) { page(c) } else { Palette.page }
     }
 
     private func page(_ c: Contact) -> some View {
@@ -124,13 +125,20 @@ struct ContactPage: View {
                 .frame(maxWidth: .infinity).frame(height: 452)
                 .clipped()
                 .overlay(alignment: .bottom) {
-                    LinearGradient(stops: [.init(color: .white.opacity(0), location: 0), .init(color: .white.opacity(0.75), location: 0.6), .init(color: .white, location: 0.92)],
+                    LinearGradient(stops: [.init(color: Palette.page.opacity(0), location: 0), .init(color: Palette.page.opacity(0.75), location: 0.6), .init(color: Palette.page, location: 0.92)],
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: 190)
+                }
+                .overlay(alignment: .top) {
+                    // White status bar and back key over a bright photo.
+                    if scheme == .dark, image != nil {
+                        LinearGradient(colors: [.black.opacity(0.6), .black.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150)
+                    }
                 }
                 .accessibilityHidden(true)
                 Text(c.name).font(.app(34, .bold)).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.center)
+                    .flightMark("page.name").opacity(Flight.shared.job == nil ? 1 : 0)
                     .padding(.horizontal, 20).padding(.top, -26)
                 HStack(spacing: 10) {
                     action("Call", "phone.fill", tint: .white, fill: Palette.call) { pick(.call, c) }
@@ -159,7 +167,7 @@ struct ContactPage: View {
         .flatTop()
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) { CallStrip().padding(.horizontal, 16).padding(.top, 4) }
-        .background(Color.white)
+        .background(Palette.page)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)

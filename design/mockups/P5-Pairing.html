@@ -1,0 +1,265 @@
+<title>Pairing with Apple’s Card</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one column of decisions; each option is a row of phone frames, notes outside the frames. */
+:root{
+  --bg:#F4F5F8; --fg:#0E1A2B; --muted:#4A5566; --line:#DADEE5; --card:#FFFFFF; --accent:#1D5BD8; --pick:#137A4B; --pickBg:#E6F4EC; --ring:#121821; --warn:#7A3E00; --warnBg:#FFF1E0;
+  --doc:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#10151D;--fg:#E8ECF2;--muted:#A3ADBC;--line:#2A3340;--card:#171E28;--accent:#7FA6F5;--pick:#5FCB95;--pickBg:#173326;--ring:#3A4454;--warn:#F5C28E;--warnBg:#3A2A17;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10151D;--fg:#E8ECF2;--muted:#A3ADBC;--line:#2A3340;--card:#171E28;--accent:#7FA6F5;--pick:#5FCB95;--pickBg:#173326;--ring:#3A4454;--warn:#F5C28E;--warnBg:#3A2A17;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--doc);font-size:15px;line-height:1.5}
+.wrap{max-width:1240px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:60px}
+h1{font-size:30px;line-height:1.2;margin:0;text-wrap:balance}
+h2{font-size:22px;margin:0;text-wrap:balance}
+h3{font-size:17px;margin:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+p{margin:0;max-width:68ch}
+.lead,.notes{display:flex;flex-direction:column;gap:8px}
+.lead p,.notes{color:var(--muted)}
+.notes{font-size:14px;max-width:60ch}
+.notes b{color:var(--fg);font-weight:600}
+.why{background:var(--warnBg);color:var(--warn);border-radius:12px;padding:12px 16px;font-size:14px;max-width:80ch}
+section{display:flex;flex-direction:column;gap:22px}
+.opts{display:flex;flex-wrap:wrap;gap:44px 36px;align-items:flex-start}
+.opt{display:flex;flex-direction:column;gap:14px;min-width:0;width:264px;max-width:100%}.opt.w2{width:544px}.opt.w3{width:824px}.opt.w4{width:1104px}
+@media (max-width:620px){.opt,.opt.w2,.opt.w3,.opt.w4{width:100%}.frames{justify-content:center}}
+.tag{font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--pickBg);color:var(--pick)}
+.frames{display:flex;gap:22px 30px;flex-wrap:wrap;padding:7px}
+.fig{display:flex;flex-direction:column;gap:20px;width:250px}
+.cap{font-size:12px;line-height:16px;min-height:32px;color:var(--muted);text-align:center}
+.frame{width:250px;height:541px;border-radius:34px;overflow:hidden;box-shadow:0 0 0 7px var(--ring),0 10px 30px rgba(10,20,40,.18);position:relative}
+ul{margin:0;padding-inline-start:20px;color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:6px;max-width:80ch}
+a{color:var(--accent);overflow-wrap:anywhere}
+
+/* iPhone screens: fixed product tokens, drawn at 390x844 and scaled */
+.s{width:390px;height:844px;transform:scale(.641);transform-origin:top left;box-sizing:border-box;position:absolute;inset:0 auto auto 0;background:#fff;color:#0E1A2B;font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;overflow:hidden;line-height:1.25;text-align:start}
+.s[dir=rtl]{font-family:"Vazirmatn",system-ui,sans-serif}
+.s *{box-sizing:border-box}
+.sb{position:absolute;z-index:5;inset:0 0 auto;height:54px;display:flex;justify-content:space-between;align-items:center;padding:8px 30px 0;font-size:17px;font-weight:600;direction:ltr}.sb::before{content:"";position:absolute;left:50%;top:12px;width:122px;height:36px;margin-left:-61px;border-radius:18px;background:#000}.sb.w{color:#fff}.sb svg{height:13px}
+.hm{position:absolute;z-index:5;bottom:8px;left:50%;width:140px;height:5px;margin-left:-70px;border-radius:3px;background:#0E1A2B}.hm.w{background:#fff}
+/* viewfinder */
+.vf{position:absolute;inset:0;background:#1B2330;overflow:hidden;color:#fff}
+.vf .scene{position:absolute;inset:0}
+.vf .scene svg{width:100%;height:100%;display:block}
+.vf .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.78),rgba(0,0,0,.45) 50%)}
+.vf.dimmed .shade{background:rgba(0,0,0,.68)}
+.vf .cx{position:absolute;top:60px;inset-inline-start:16px;font-size:17px;line-height:44px}
+.vf .ti{position:absolute;top:128px;left:24px;right:24px;text-align:center;font-size:28px;font-weight:700;line-height:34px}
+.vf .ret{position:absolute;left:70px;top:284px;width:250px;height:250px}
+.vf .ft{position:absolute;left:16px;right:16px;bottom:58px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.cap2{height:50px;border-radius:25px;padding:0 24px;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.18);color:#fff}
+.cap2.wh{background:#fff;color:#0E1A2B}
+.cap2.bl{background:#1D5BD8;color:#fff}
+.cap2.full{align-self:stretch}
+.cap2.ln{background:transparent;color:#1D5BD8}
+.stc{align-self:stretch;border-radius:16px;padding:14px 16px;display:flex;gap:12px;align-items:center;text-align:start}
+.stc b{display:block;font-size:17px;font-weight:600;line-height:22px}
+.stc span{display:block;font-size:15px;line-height:20px}
+.stc.ok{background:#E6F4EC;color:#0F5E3A}
+.stc.bad{background:#FFF1E0;color:#7A3E00}
+.spin{width:20px;height:20px;flex:none;border-radius:50%;border:2.5px solid currentColor;border-inline-end-color:transparent}
+.tri{flex:none;color:#A65300}
+/* Apple's card and alert (fixed system UI) */
+.ap-dim{position:absolute;inset:0;background:rgba(0,0,0,.32);z-index:6}
+.apc{position:absolute;z-index:7;left:8px;right:8px;bottom:8px;border-radius:44px;background:#fff;color:#000;padding:30px 24px 24px;display:flex;flex-direction:column;align-items:center;gap:20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.apc .x{position:absolute;top:18px;inset-inline-end:18px;width:32px;height:32px;border-radius:16px;background:#EEEEF0;color:#6E6E73;display:flex;align-items:center;justify-content:center}
+.apc h4{margin:0;font-size:28px;font-weight:600;line-height:34px;text-align:center;padding:0 34px;letter-spacing:-.2px}
+.apc .pi{width:180px;height:120px}
+.apc .pi svg{width:100%;height:100%;display:block}
+.apc .bt{align-self:stretch;height:50px;border-radius:25px;background:#0A84FF;color:#fff;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.apc p{margin:0;font-size:17px;color:#6E6E73;text-align:center;line-height:22px;min-height:50px;display:flex;align-items:center}
+.apc.dk{background:#1C1C1E;color:#fff}.apc.dk .x{background:#3A3A3C;color:#D1D1D6}
+.apa{position:absolute;z-index:8;left:35px;right:35px;top:322px;border-radius:34px;background:rgba(250,250,252,.98);padding:22px 20px 16px;display:flex;flex-direction:column;gap:8px;box-shadow:0 18px 60px rgba(0,0,0,.3)}
+.apa b{font-size:17px;font-weight:600;line-height:22px}
+.apa span{font-size:15px;line-height:20px;color:#3C3C43}
+.apa .bb{display:flex;gap:8px;margin-top:10px}
+.apa .bb i{flex:1;height:48px;border-radius:24px;background:#E9E9EB;font-style:normal;font-size:17px;font-weight:500;display:flex;align-items:center;justify-content:center}
+.apa .bb i.d{color:#FF3B30}
+.ash{position:absolute;z-index:8;left:8px;right:8px;bottom:8px;border-radius:38px;background:rgba(250,250,252,.98);padding:20px 16px 16px;text-align:center;display:flex;flex-direction:column;gap:6px;box-shadow:0 18px 60px rgba(0,0,0,.3)}
+.ash b{font-size:15px;font-weight:600}.ash span{font-size:14px;line-height:19px;color:#3C3C43;padding:0 8px}
+.ash i{font-style:normal;height:50px;border-radius:25px;background:#E9E9EB;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:600;margin-top:8px}
+.ash i.d{color:#FF3B30}
+/* white pairing pages, settings */
+.wp{position:absolute;inset:0;background:#fff;padding:60px 16px 58px;display:flex;flex-direction:column}
+.wp .tp{height:44px;display:flex;justify-content:space-between;align-items:center;font-size:17px;color:#1D5BD8}
+.wp h5{margin:24px 8px 0;font-size:28px;line-height:34px;font-weight:700;text-align:center}
+.boxes{display:flex;gap:6px;justify-content:center;margin-top:28px;direction:ltr}
+.boxes i{width:44px;height:56px;border-radius:12px;background:#EEF0F3;font-style:normal;font-size:28px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.boxes i:nth-child(3){margin-inline-end:12px}
+.cl{margin-top:28px;display:flex;flex-direction:column;gap:12px}
+.cl div{border-radius:18px;border:1px solid #E3E6EB;padding:18px 16px;display:flex;align-items:center;gap:14px;font-size:19px;font-weight:600}
+.cl div em{font-style:normal;font-size:17px;font-weight:600;color:#1D5BD8;margin-inline-start:auto}
+.cl .dn{background:#E6F4EC;border-color:#E6F4EC;color:#0F5E3A}
+.cl .wt{color:#8A93A3}
+.cl i{width:28px;height:28px;border-radius:14px;border:2px solid currentColor;flex:none;display:flex;align-items:center;justify-content:center}
+.cl .dn i{background:#137A4B;border-color:#137A4B;color:#fff}
+.st{position:absolute;inset:0;background:#F2F3F6;padding-top:60px}
+.st .pillr{display:flex;justify-content:flex-end;padding:0 16px}
+.pl{height:32px;padding:0 12px 0 10px;border-radius:16px;background:#E6F4EC;color:#0F5E3A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+.pl.o{background:#EEF0F3;color:#4A5260}.pl.p{background:#1D5BD8;color:#fff;padding:0 14px}
+.st .t,.ms .t{font-size:34px;font-weight:700;line-height:40px;padding:10px 16px 12px}
+.pc{margin:0 16px;border-radius:22px;padding:18px;background:#E6F4EC;color:#0F4D31;display:flex;flex-direction:column;gap:12px}
+.pc.o{background:#EEF0F3;color:#0E1A2B}
+.pc b{font-size:22px;font-weight:600}.pc span{font-size:15px}
+.pc .sg{display:flex;gap:8px}.pc .sg div{flex:1;background:rgba(255,255,255,.7);border-radius:14px;padding:10px 12px;font-size:13px}.pc .sg div b{display:block;font-size:17px}
+.gp{margin:24px 16px 0;background:#fff;border-radius:14px}
+.gp div{min-height:48px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;font-size:17px;border-bottom:1px solid #E3E6EB}
+.gp div:last-child{border:0}.gp .r{color:#C4001A}.gp .a{color:#1D5BD8}.gp svg{color:#C4C8CF}
+.ms{position:absolute;inset:0;background:#fff;padding-top:60px}
+.ms .hd{display:flex;justify-content:flex-end;padding:0 16px}
+.rw{display:flex;gap:12px;padding:10px 16px 0}.rw>i{width:48px;height:48px;border-radius:24px;flex:none}.rw>div{flex:1;min-width:0;padding-bottom:12px;border-bottom:1px solid #E3E6EB}.rw b{font-size:17px;font-weight:600;display:block}.rw span{font-size:15px;color:#5B6472;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ios{position:absolute;inset:0;background:#F2F2F7;padding:60px 16px 0}
+.ios .bk{height:44px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:600}
+.ios .grp{margin-top:16px;background:#fff;border-radius:26px}
+.ios .grp div{min-height:60px;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:17px}
+.ios .grp svg.th{width:45px;height:30px;flex:none}
+.picset{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+.pcard{width:236px;border-radius:28px;padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:12px;font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;font-size:19px;font-weight:600;border:1px solid var(--line)}
+.pcard svg{width:180px;height:120px}
+.pcard.l{background:#fff;color:#000}.pcard.d{background:#1C1C1E;color:#fff}
+.prow{width:236px;border-radius:18px;background:#fff;color:#000;border:1px solid var(--line);padding:10px 14px;display:flex;gap:12px;align-items:center;font-size:15px;font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif}
+.prow svg{width:45px;height:30px}
+.tblw{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px;min-width:640px;width:100%}
+th,td{text-align:start;padding:9px 14px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}
+td:first-child{font-weight:600}
+td{color:var(--fg)}td[dir=rtl]{font-family:"Vazirmatn",system-ui,sans-serif}
+.twocol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px 40px}
+.twocol>div{display:flex;flex-direction:column;gap:10px;min-width:0}
+.apple{font-size:13px;color:var(--muted)}
+</style>
+<div class="wrap" id="root"></div>
+<script>
+const N="Galaxy S21 Ultra";
+// QR used on the drawn phone
+const qr=(x,y,c)=>{let n=21,s=11,o="";const r=()=>(s=s*16807%2147483647)/2147483647;const f=(a,b)=>{for(const[p,q]of[[0,0],[0,n-7],[n-7,0]]){const i=a-p,j=b-q;if(i>=-1&&i<=7&&j>=-1&&j<=7){if(i<0||j<0||i>6||j>6)return 0;if(!i||i==6||!j||j==6)return 1;return i>=2&&i<=4&&j>=2&&j<=4?1:0}}return -1};for(let a=0;a<n;a++)for(let b=0;b<n;b++){const v=f(a,b);if(v==1||(v==-1&&r()>.5))o+=`<rect x="${(x+b*c).toFixed(2)}" y="${(y+a*c).toFixed(2)}" width="${c+.05}" height="${c+.05}"/>`}return`<g fill="#000">${o}</g>`};
+// product pictures, 180x120, transparent
+const rim='stroke="#8A93A3" stroke-width="1.5"';
+const PIC={
+ one:`<svg viewBox="0 0 180 120" aria-hidden="true"><rect x="60" y="2" width="60" height="116" rx="13" fill="#0E1A2B" ${rim}/><rect x="64" y="6" width="52" height="108" rx="9.5" fill="#1D5BD8"/><circle cx="90" cy="13" r="2.4" fill="#0E1A2B"/><path d="M80 60h20" stroke="#fff" stroke-width="5"/><circle cx="77" cy="60" r="9" fill="#fff"/><circle cx="103" cy="60" r="9" fill="#fff"/></svg>`,
+ two:`<svg viewBox="0 0 180 120" aria-hidden="true"><rect x="14" y="4" width="56" height="112" rx="12" fill="#0E1A2B" ${rim}/><rect x="18" y="8" width="48" height="104" rx="8.5" fill="#1D5BD8"/><circle cx="42" cy="15" r="2.2" fill="#0E1A2B"/><rect x="110" y="4" width="56" height="112" rx="15" fill="#E7EAEF" ${rim}/><rect x="114" y="8" width="48" height="104" rx="11" fill="#fff"/><rect x="129" y="13" width="18" height="6" rx="3" fill="#0E1A2B"/><path d="M78 60h24" stroke="#1F9D63" stroke-width="4"/><circle cx="76" cy="60" r="6.5" fill="#1F9D63"/><circle cx="104" cy="60" r="6.5" fill="#1F9D63"/></svg>`,
+ code:`<svg viewBox="0 0 180 120" aria-hidden="true"><rect x="60" y="2" width="60" height="116" rx="13" fill="#0E1A2B" ${rim}/><rect x="64" y="6" width="52" height="108" rx="9.5" fill="#fff"/><circle cx="90" cy="13" r="2.4" fill="#0E1A2B"/>${qr(69,36,2)}<rect x="72" y="88" width="36" height="6" rx="3" fill="#C9CED6"/></svg>`};
+const th=k=>PIC[k].replace("<svg ",'<svg class="th" ');
+// the camera's still: a Galaxy on a desk with its pairing sheet
+const scene=`<div class="scene"><svg viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" style="direction:ltr"><defs><linearGradient id="dk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C6A57"/><stop offset="1" stop-color="#3E342B"/></linearGradient></defs><rect width="390" height="844" fill="url(#dk)"/><path d="M0 690L390 610V844H0z" fill="#2B2520"/><g transform="rotate(-5 195 420)"><rect x="66" y="110" width="262" height="572" rx="34" fill="#101319"/><rect x="74" y="118" width="246" height="556" rx="27" fill="#DADDE3"/><path d="M74 246h246v401a27 27 0 0 1-27 27H101a27 27 0 0 1-27-27z" fill="#fff"/><rect x="180" y="258" width="34" height="4" rx="2" fill="#C9CED6"/><text x="96" y="296" font-family="Roboto,system-ui" font-size="19" fill="#0E1A2B">Pair your iPhone</text>${qr(113,322,8)}<rect x="96" y="520" width="202" height="52" rx="12" fill="#EEF0F3"/><text x="197" y="553" text-anchor="middle" font-family="Roboto,system-ui" font-weight="700" font-size="20" letter-spacing="2" fill="#0E1A2B">K7Q 29M</text></g></svg></div>`;
+const ret=c=>`<svg class="ret" viewBox="0 0 250 250" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"><path d="M2 36V2H36M214 2H248V36M248 214V248H214M36 248H2V214"/></svg>`;
+const T={en:{ti:"Scan the code on your Android phone",cx:"Cancel",ty:"Type code instead",con:"Connect"},fa:{ti:"کد روی گوشی اندرویدتان را اسکن کنید",cx:"لغو",ty:"کد را تایپ کنید",con:"اتصال"}};
+const tri=`<svg class="tri" width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L22.5 20H1.5z"/><path d="M12 8.5v5M12 16.6v.1"/></svg>`;
+const ok=(b,s)=>`<div class="stc ok"><i class="spin"></i><div><b>${b}</b>${s?`<span>${s}</span>`:""}</div></div>`;
+const bad=(b,s)=>`<div class="stc bad">${tri}<div><b>${b}</b>${s?`<span>${s}</span>`:""}</div></div>`;
+const vf=(o={})=>{const t=T[o.l||"en"];return`<div class="vf ${o.dim?"dimmed":""}">${scene}<div class="shade"></div><div class="cx">${t.cx}</div><div class="ti">${t.ti}</div>${ret(o.green?"#3DDC97":"#fff")}<div class="ft">${o.ft!==undefined?o.ft:`<div class="cap2">${t.ty}</div>`}</div></div>`};
+const X=`<div class="x"><svg width="13" height="13" viewBox="0 0 13 13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M1.5 1.5l10 10M11.5 1.5l-10 10"/></svg></div>`;
+const card=(name,k,o={})=>`<div class="ap-dim"></div><div class="apc ${o.dk?"dk":""}">${X}<h4 dir="auto">${name}</h4><div class="pi">${PIC[k||"one"]}</div>${o.msg?`<p>${o.msg}</p>`:`<div class="bt">${o.l=="fa"?T.fa.con:"Connect"}</div>`}</div>`;
+const alertA=(b,s,x,y)=>`<div class="ap-dim"></div><div class="apa"><b>${b}</b>${s?`<span>${s}</span>`:""}<div class="bb"><i>${x}</i><i class="d">${y}</i></div></div>`;
+const ash=(b,s)=>`<div class="ap-dim" style="background:rgba(0,0,0,.2)"></div><div class="ash"><b>${b}</b><span>${s}</span><i class="d">Unlink</i></div>`;
+const code=`<div class="wp"><div class="tp"><span>Cancel</span><span>Scan instead</span></div><h5>Type the code under the QR</h5><div class="boxes">${[..."K7Q29M"].map(c=>`<i>${c}</i>`).join("")}</div><div class="cap2 bl full" style="margin:28px 8px 0;height:52px;border-radius:26px">Pair</div></div>`;
+const chev=`<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg>`;
+const lk=(c,on=1)=>on?`<svg width="30" height="12" viewBox="0 0 30 12"><circle cx="5" cy="6" r="4" fill="${c}"/><circle cx="25" cy="6" r="4" fill="${c}"/><path d="M9 6h12" stroke="${c}" stroke-width="2"/></svg>`:`<svg width="30" height="12" viewBox="0 0 30 12" fill="none" stroke="${c}" stroke-width="2"><circle cx="5" cy="6" r="4"/><circle cx="25" cy="6" r="4"/><path d="M9 6h4M17 6h4"/></svg>`;
+const settings=(o={})=>{const off=o.off,none=o.none;return`<div class="st"><div class="pillr"><div class="pl ${none?"p":off?"o":""}">${none?"Pair":off?lk("#6B7380",0)+"Out of reach":lk("#137A4B")+N}</div></div><div class="t">Settings</div>${none?`<div class="gp" style="margin-top:4px"><div class="a">Pair with your Android phone ${chev}</div></div>`:`<div class="pc ${off?"o":""}">${lk(off?"#6B7380":"#137A4B",!off)}<div><b>${off?N+" is out of reach":"Linked to "+N}</b><br><span>${off?"Since 14:02. Texts arrive when it’s back.":"Encrypted. Last text 2 minutes ago."}</span></div><div class="sg"><div><b>82%</b>battery</div><div><b>Irancell</b>SIM 1</div><div><b>MCI</b>SIM 2</div></div></div><div class="gp"><div>Pair again ${chev}</div><div class="r">Unlink ${N}</div></div>`}</div>`};
+const msgs=`<div class="ms"><div class="hd"><div class="pl">${lk("#137A4B")}${N}</div></div><div class="t">Messages</div>${[["Sara Ahmadi","I’m outside the building, the blue door","#5E6AD2"],["30004505","Your login code is 482913","#8A93A3"],["Mom","Did you eat? Call me when you’re free","#C2569B"],["Reza Karimi","Sent the invoice, the transfer should","#2E8C83"],["Courier","Your parcel is out for delivery","#B0702A"],["Neda Jafari","Haha yes, see you Thursday","#6A7B2E"]].map(r=>`<div class="rw"><i style="background:${r[2]}"></i><div><b>${r[0]}</b><span>${r[1]}</span></div></div>`).join("")}</div>`;
+const iosAcc=k=>`<div class="ios"><div class="bk">Accessories</div><div class="grp"><div>${th(k)}${N}</div></div></div>`;
+const chk=(a,b)=>`<div class="wp"><div class="tp"><span>Cancel</span></div><h5>Pair your Android phone</h5><div class="cl"><div class="${a?"dn":""}"><i>${a?`<svg width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6l3.5 3.5 7.5-8"/></svg>`:""}</i>Scan the code${a?"":"<em>Scan</em>"}</div><div class="${a?"":"wt"}"><i></i>Connect${a?"<em>Connect</em>":""}</div></div></div>`;
+const stage=(ft,name)=>`<div class="wp"><div class="tp"><span>Cancel</span></div><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding-bottom:110px"><div style="width:270px;height:180px">${PIC.one.replace("<svg ",'<svg style="width:100%;height:100%" ')}</div><h5 style="margin:0">${name||N}</h5></div><div style="display:flex;flex-direction:column;gap:12px">${ft}</div></div>`;
+const heroFirst=`<div class="wp"><div class="tp"><span>Cancel</span></div><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px"><div style="width:270px;height:180px">${PIC.one.replace("<svg ",'<svg style="width:100%;height:100%" ')}</div><h5 style="margin:0">Open the code on your Android phone</h5></div><div class="cap2 bl full">Connect</div></div>`;
+
+const SB=w=>`<div class="sb ${w?"w":""}"><span>9:41</span><svg viewBox="0 0 70 13" fill="currentColor"><rect x="0" y="8" width="3" height="5" rx="1"/><rect x="5" y="5.5" width="3" height="7.5" rx="1"/><rect x="10" y="3" width="3" height="10" rx="1"/><rect x="15" y="0" width="3" height="13" rx="1"/><path d="M24 4.5a11 11 0 0 1 16 0l-2 2a8 8 0 0 0-12 0zM28 8.5a6 6 0 0 1 8 0l-4 4z"/><rect x="45" y="1" width="21" height="11" rx="3.5"/></svg></div>`;
+const fig=(inner,cap,o={})=>`<div class="fig"><div class="frame"><div class="s" ${o.fa?'dir="rtl" lang="fa"':""}>${inner}${SB(o.w)}<div class="hm ${o.w?"w":""}"></div></div></div><div class="cap">${cap}</div></div>`;
+const sec=(q,lead,opts)=>`<section><div class="lead"><h2>${q}</h2>${lead?`<p>${lead}</p>`:""}</div><div class="opts">${opts.join("")}</div></section>`;
+const opt=(n,rec,frames,notes)=>`<div class="opt w${Math.min(4,Math.max(frames.length,1))}"><h3>${n}${rec?'<span class="tag">Recommended</span>':""}</h3>${frames.length?`<div class="frames">${frames.join("")}</div>`:""}<div class="notes">${notes}</div></div>`;
+const optp=(n,rec,k,notes)=>`<div class="opt"><h3>${n}${rec?'<span class="tag">Recommended</span>':""}</h3><div class="picset"><div class="pcard l">${PIC[k]}${N}</div><div class="pcard d">${PIC[k]}${N}</div><div class="prow">${PIC[k]}${N}</div></div><div class="notes">${notes}</div></div>`;
+const good=s=>`<div><b>Good for</b> ${s}</div>`,less=s=>`<div><b>Trade-off</b> ${s}</div>`;
+
+document.getElementById("root").innerHTML=`
+<div class="lead"><h1>Pairing with Apple’s card</h1><p>To come back after you swipe it away, iBridge must be set up through Apple’s accessory card, the one AirPods use. The card is now the only way the iPhone may find a new Android phone, so it joins pairing. The QR stays: it is what proves to both phones who they are talking to.</p></div>
+<div class="why">The white card in these pictures belongs to Apple. iBridge chooses only its name and its picture. The wording and exact look are drawn from descriptions and not yet seen on your iPhone.</div>`
++sec("1. When the card appears","First pairing with your Galaxy, in order from left to right.",[
+ opt("Scan first",1,[
+  fig(vf(),"Same viewfinder as today",{w:1}),
+  fig(vf({green:1,dim:1,ft:""})+card(N),"Scanned: the card opens by itself with the phone’s name",{w:1}),
+  fig(vf({green:1,ft:ok("Linking to "+N,"Keep both phones close.")}),"After Connect",{w:1}),
+  fig(msgs,"Linked"),
+ ],good("one action (scan), then one tap. The QR gives the card its real name, and a QR on the Galaxy’s screen means the Galaxy is findable.")+less("the card shows any iBridge phone nearby, not only the scanned one. With a second one open next to you, two would be listed; the wrong one is refused by the QR check.")),
+ opt("Card first",0,[
+  fig(heroFirst,"A new first page"),
+  fig(heroFirst+card("Android phone"),"No name yet"),
+  fig(vf(),"Then the scan",{w:1}),
+ ],good("Apple’s usual order: pick the device, then finish in the app.")+less("the card opens before iBridge knows whether the Galaxy shows its code, so “nothing found” is likely. One more page, and a nameless phone.")),
+ opt("Two steps",0,[
+  fig(chk(0),"Like Android’s checklist"),
+  fig(chk(1)+card(N),"Scan done, card open"),
+  fig(chk(1),"Card closed: the step waits"),
+ ],good("showing where you are; a closed card leaves an obvious next tap.")+less("a page before the camera for something that takes ten seconds.")),
+ opt("Typed code and Persian, under Scan first",0,[
+  fig(code+card("Android phone"),"After Pair; a typed code carries no name"),
+  fig(vf({green:1,dim:1,ft:"",l:"fa"})+card(N,"one",{l:"fa"}),"Right to left",{w:1,fa:1}),
+ ],""),
+])
++sec("2. What stays behind the card","If you choose Scan first. The states that matter are the ones after something went wrong.",[
+ opt("Frozen viewfinder",1,[
+  fig(vf({green:1,dim:1,ft:""})+card(N),"The picture stops, dimmed",{w:1}),
+  fig(vf({ft:bad(N+" isn’t connected")+`<div class="cap2 wh">Connect</div>`}),"Card closed: the camera runs again",{w:1}),
+  fig(vf({ft:bad("Can’t find "+N,"Keep its pairing code open and nearby.")+`<div class="cap2 wh">Try again</div>`}),"Nothing found in 30 s",{w:1}),
+ ],good("no new page: the approved Viewfinder and its status card do the work. A new code on the Galaxy can be scanned at any time.")+less("busier behind the card than a plain page.")),
+ opt("Phone page",0,[
+  fig(stage("")+card(N),"The scan turns into a page"),
+  fig(stage(`<div class="cap2 bl full">Connect</div><div class="cap2 full ln">Scan again</div>`),"Card closed"),
+  fig(stage(bad("Can’t find "+N,"Keep its pairing code open and nearby.")+`<div class="cap2 bl full">Try again</div>`),"Nothing found"),
+ ],good("a calm, bright page that names the phone you scanned.")+less("shows the same picture twice, and adds a page you see for seconds.")),
+])
++sec("3. The picture on the card","Also shown in the iPhone’s Settings › Accessories. It must work on white and on black; the real phone’s photo is not ours to use.",[
+ optp("Linked phone",1,"one",good("one clear shape that survives the small row, with iBridge’s own link mark.")+less("says “phone”, not “your Galaxy”.")),
+ optp("Two phones",0,"two",good("showing what iBridge does.")+less("in the small row the two phones turn into two blocks.")),
+ optp("Showing the code",0,"code",good("matching what the Galaxy shows at that moment.")+less("stays in Settings for months after the code is gone.")),
+])
++sec("4. Scanning another phone while one is linked","Pairing the same Galaxy again never shows the card: iBridge already has it. This is only about a different phone, here a Pixel 8a.",[
+ opt("Unlink first",1,[
+  fig(vf({ft:bad("This is Pixel 8a","Unlink "+N+" first.")+`<div class="cap2 wh">Unlink ${N}</div>`}),"The button opens the usual question",{w:1}),
+ ],good("nothing is lost by accident, and Apple’s card never opens while a phone is connected (reported to cut the connection).")+less("one more tap when you change phones.")),
+ opt("Replace in one go",0,[
+  fig(vf({dim:1,ft:""})+alertA("Replace "+N+" with Pixel 8a?","","Cancel","Replace"),"Asks once",{w:1}),
+  fig(vf({green:1,dim:1,ft:""})+card("Pixel 8a"),"Then the card",{w:1}),
+ ],good("changing phones in one flow.")+less("the Galaxy is gone before the Pixel is in; if the card is closed, no phone is linked.")),
+])
++sec("5. Unlink","After iBridge leaves Apple’s list, it can no longer reach that phone, so a goodbye must come before. Apple adds its own question on iOS 26 and later (reported, not seen yet).",[
+ opt("Goodbye first",1,[
+  fig(settings()+ash("Unlink "+N+"?","This iPhone stops getting texts and calls until you pair again."),"In reach: the same question as today"),
+  fig(settings({none:1})+alertA("Remove “"+N+"”?","The accessory will be removed from this iPhone.","Cancel","Remove"),"The Galaxy is told, then Apple asks (its wording)"),
+  fig(settings({off:1})+ash("Unlink "+N+"?","This iPhone stops getting texts and calls until you pair again. "+N+" hears of it when it’s back in reach."),"Out of reach: one more sentence"),
+ ],good("the Galaxy always learns it was unlinked, as today. Out of reach, it stays in Settings › Accessories until it is told, then leaves the next time you open iBridge.")+less("two questions in a row, the second one Apple’s.")),
+ opt("Remove at once",0,[
+  fig(settings({off:1})+ash("Unlink "+N+"?","This iPhone stops getting texts and calls until you pair again. Unlink it on "+N+" too."),"Out of reach"),
+ ],good("nothing left behind on the iPhone.")+less("out of reach, the Galaxy keeps waiting for this iPhone until you unlink there.")),
+ opt("Keep Apple’s entry",0,[
+  fig(iosAcc("one"),"Settings › Accessories after Unlink"),
+ ],good("one question only, and pairing the same Galaxy again needs no card.")+less("the phone stays in the iPhone’s Settings and its Bluetooth list until you remove it there.")),
+])
++`<section><div class="lead"><h2>The same in every option</h2></div><div class="tblw"><table><tr><th>When</th><th>What you see</th></tr>
+<tr><td>First launch, no phone</td><td>The viewfinder, as today. The card never opens by itself.</td></tr>
+<tr><td>Camera not allowed</td><td>“Type code instead”, then the card.</td></tr>
+<tr><td>Same Galaxy again, or iBridge reinstalled on it</td><td>Scan or type; no card.</td></tr>
+<tr><td>Galaxy unlinks the iPhone</td><td>“Your Android phone unlinked this iPhone. Pair again.” Pairing again needs no card.</td></tr>
+<tr><td>Wrong phone picked on the card</td><td>“That isn’t ${N}. Try again.” The wrong one is taken off Apple’s list.</td></tr>
+<tr><td>Removed in the iPhone’s Settings</td><td>iBridge unlinks: “${N} was removed in Settings. Pair again.”</td></tr>
+<tr><td>Bluetooth off</td><td>Apple’s card asks for it (not seen yet).</td></tr>
+<tr><td>iOS 18 to 25</td><td>The same card; no relaunch after a swipe-away.</td></tr>
+<tr><td>iOS 17</td><td>Today’s pairing; no card exists.</td></tr>
+</table></div></section>
+<section><div class="lead"><h2>Words</h2></div><div class="tblw"><table><tr><th>English</th><th style="text-align:right">Persian</th></tr>
+${[["Connect","اتصال"],["Try again","دوباره امتحان کنید"],[N+" isn’t connected.","«Galaxy S21 Ultra» متصل نیست."],["Can’t find "+N+". Keep its pairing code open and nearby.","«Galaxy S21 Ultra» پیدا نشد. کد جفت کردن را باز و گوشی را نزدیک نگه دارید."],["That isn’t "+N+". Try again.","این «Galaxy S21 Ultra» نیست. دوباره امتحان کنید."],["This is Pixel 8a. Unlink "+N+" first.","این «Pixel 8a» است. اول اتصال «Galaxy S21 Ultra» را قطع کنید."],[N+" was removed in Settings. Pair again.","«Galaxy S21 Ultra» از تنظیمات حذف شد. دوباره جفت کنید."],[N+" hears of it when it’s back in reach.","«Galaxy S21 Ultra» وقتی در دسترس باشد باخبر می‌شود."],["Android phone","گوشی اندروید"]].map(r=>`<tr><td style="font-weight:400">${r[0]}</td><td dir="rtl" lang="fa">${r[1]}</td></tr>`).join("")}
+</table></div></section>
+<section class="twocol"><div><h2>To confirm on your phones</h2><ul>
+<li>The card finds a phone that advertises only a service and no name. Tried first from the Mac, without tapping Connect, before your Galaxy is unlinked.</li>
+<li>The card opens while iBridge’s Bluetooth is running, or only after it is stopped (developers report error 550).</li>
+<li>Removing the phone also removes the Bluetooth pairing, and the Galaxy accepts pairing again afterwards.</li>
+<li>Apple’s question on removal, and whether the pairing question moves into the card.</li>
+</ul></div><div><h2>What I looked at</h2><ul>
+<li><a href="https://developer.apple.com/videos/play/wwdc2024/10203/">WWDC24 session 10203</a> and the iOS 27 headers: name, 180 × 120 picture, 30 s search, when Bluetooth turns on.</li>
+<li><a href="https://developer.apple.com/forums/thread/811101">Forum 811101</a>, <a href="https://developer.apple.com/forums/thread/842777">842777</a>, <a href="https://developer.apple.com/forums/thread/805770">805770</a>: a second card cutting the connection, error 550, the removal question.</li>
+<li><a href="https://github.com/Avi0n/MeshCoreOne">MeshCoreOne</a>: the closest shipping app (service UUID only, one generic picture and name, a closed card is silent). <a href="https://github.com/BasedHardware/omi">Omi</a>: the card only from a tap, with the app in front. <a href="https://github.com/StanfordSpezi/SpeziBluetooth">SpeziBluetooth</a>: rename and remove.</li>
+<li><a href="https://faq.whatsapp.com/378279804439436">WhatsApp</a> and <a href="https://support.signal.org/hc/en-us/articles/360007320551-Linked-Devices">Signal</a> linked devices (help pages): scan is the user’s own proof; unlink is one row with a clear way back.</li>
+<li>Pinterest: result grids for <a href="https://de.pinterest.com/search/pins/?q=device%20found%20bottom%20sheet%20connect%20ios%20ui">device-found sheets</a>, <a href="https://de.pinterest.com/search/pins/?q=scan%20qr%20code%20pairing%20app%20screen%20ui">scan screens</a> and <a href="https://de.pinterest.com/search/pins/?q=connect%20device%20empty%20state%20app%20ui%20no%20device%20linked">empty states</a>, seen as thumbnails only. Taken from them: corner brackets and nothing else, one picture and one button, a visible way out.</li>
+<li>AirPods, Apple Watch, Nothing X, Phone Link: from memory, not checked.</li>
+</ul></div></section>`;
+</script>

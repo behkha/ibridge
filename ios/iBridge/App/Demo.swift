@@ -1,7 +1,10 @@
 import UIKit
 
 /// Launch arguments `-demo <scenario>` fill the store with the mockups' content, for CI screenshots.
-/// Scenarios: messages, calls, calls-offline, conversation, keypad, keypad-text, contacts, settings, pairing, pairing-code.
+/// Scenarios: messages, calls, calls-offline, conversation, keypad, keypad-text, contacts, settings, pairing, pairing-code,
+/// pairing-card, pairing-linking, pairing-closed, pairing-notfound, pairing-other (P5-Pairing).
+/// messages-card (the pill's card), messages-link (the pill relinking), pairing-done, pairing-done-code (M8-MotionTheme).
+/// `-appearance dark` sets the theme; `-motionAt 0.4` holds every clip at that second.
 /// Android relays calls in all of them (call key, blue call-back icons) except keypad-text and settings (the Settings row).
 /// No Bluetooth, no persistence.
 enum Demo {
@@ -142,5 +145,20 @@ enum Demo {
         store.audioState = s.name == "settings" || s.name == "keypad-text" ? "setup" : "ready"
         if s.name.hasPrefix("keypad") { store.demoNumber = "09121110001" }
         if s.name.hasPrefix("pairing") { store.peer = nil; store.link = .unpaired }
+        store.cardOpen = s.name == "pairing-card"
+        let galaxy = Fmt.isolate("Galaxy S21 Ultra")
+        switch s.name {
+        case "pairing-closed":
+            store.pairingError = String(localized: "\(galaxy) isn’t connected.")
+            store.pairingFix = .connect
+        case "pairing-notfound":
+            store.pairingError = String(localized: "Can’t find \(galaxy). Keep its pairing code open and nearby.")
+            store.pairingFix = .tryAgain
+        case "pairing-other":
+            store.peer = PairedPeer(publicKey: Data(), name: "Galaxy S21 Ultra")
+            store.pairingError = String(localized: "This is \(Fmt.isolate("Pixel 8a")). Unlink \(galaxy) first.")
+            store.pairingFix = .unlink
+        default: break
+        }
     }
 }

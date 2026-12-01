@@ -161,17 +161,26 @@ class Gatt(
         resetConnection()
     }
 
-    /** Low latency while the pairing sheet is open, low power otherwise. */
+    /**
+     * While the pairing sheet is open: low latency, and this phone's Bluetooth name in the scan response. iOS holds back an
+     * accessory without a name until it saw it 3 times, 10 s apart, so Apple's card took 22 s to show this phone.
+     */
     fun setFastAdvertising(fast: Boolean) = post {
         if (fast == lowLatency) return@post
         lowLatency = fast
         if (advertising) { stopAdvertising(); advertise() }
     }
 
+    /** False once the name proved too long for a scan response (29 bytes): better found slowly than not at all. */
+    private var nameFits = true
+
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartFailure(errorCode: Int) {
             Log.w(TAG, "advertise failed $errorCode")
-            post { advertising = false }
+            post {
+                advertising = false
+                if (errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE && nameFits) { nameFits = false; advertise() }
+            }
         }
     }
 
@@ -184,7 +193,8 @@ class Gatt(
             .setConnectable(true)
             .build()
         val data = AdvertiseData.Builder().setIncludeDeviceName(false).addServiceUuid(ParcelUuid(Proto.SERVICE)).build()
-        adv.startAdvertising(settings, data, advertiseCallback)
+        val response = if (lowLatency && nameFits) AdvertiseData.Builder().setIncludeDeviceName(true).build() else null
+        adv.startAdvertising(settings, data, response, advertiseCallback)
         advertising = true
     }
 

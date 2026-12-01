@@ -37,6 +37,9 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         # audio: a call's sound keeps flowing with the screen locked. voip: CallKit refuses to report incoming calls without it.
         UIBackgroundModes: [bluetooth-central, audio, voip]
+        # AccessorySetupKit: from iOS 26 an app set up through it is relaunched after a swipe-away (TN3115).
+        NSAccessorySetupKitSupports: [Bluetooth]
+        NSAccessorySetupBluetoothServices: [E38D0001-747F-44A1-B7FC-4A024772EB87]
         NSBluetoothAlwaysUsageDescription: iBridge talks to your Android phone over Bluetooth to bring its texts and calls here.
         NSCameraUsageDescription: iBridge scans the pairing code shown on your Android phone.
         NSMicrophoneUsageDescription: iBridge carries your voice to the Android phone during a call.

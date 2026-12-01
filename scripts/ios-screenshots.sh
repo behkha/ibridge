@@ -32,6 +32,10 @@ shot Settings -demo settings -AppleLanguages "(en)" -AppleLocale en_US
 shot Settings-fa -demo settings -AppleLanguages "(fa)" -AppleLocale fa_IR
 shot Pairing -demo pairing -AppleLanguages "(en)" -AppleLocale en_US
 shot Pairing-code -demo pairing-code -AppleLanguages "(en)" -AppleLocale en_US
+for s in pairing-card pairing-linking pairing-closed pairing-notfound pairing-other; do
+  shot "P5-$s" -demo "$s" -AppleLanguages "(en)" -AppleLocale en_US
+  shot "P5-$s-fa" -demo "$s" -AppleLanguages "(fa)" -AppleLocale fa_IR
+done
 for s in pins pins-chat sync sync-paused sync-offline settings-sync contacts-page contacts-plain; do
   shot "F3-$s" -demo "$s" -AppleLanguages "(en)" -AppleLocale en_US
 done
@@ -44,3 +48,18 @@ done
 for s in pins pins-chat sync settings-sync contacts contacts-page contacts-plain; do
   shot "F3-$s-fa" -demo "$s" -AppleLanguages "(fa)" -AppleLocale fa_IR
 done
+# M8-MotionTheme: dark, and still frames of the motion.
+for s in messages calls-offline conversation keypad contacts contacts-page contacts-plain settings settings-sync pins pins-chat sync call-strip pairing-code pairing-linking messages-card; do
+  shot "M8-dark-$s" -demo "$s" -appearance dark -AppleLanguages "(en)" -AppleLocale en_US
+done
+for s in messages conversation settings contacts-page calls-offline; do
+  shot "M8-dark-$s-fa" -demo "$s" -appearance dark -AppleLanguages "(fa)" -AppleLocale fa_IR
+done
+for t in 0.1 0.6 1.15 2.12 3.1; do shot "M8-link-$t" -demo messages-link -motionAt $t -AppleLanguages "(en)" -AppleLocale en_US; done
+shot M8-link-fa-3.1 -demo messages-link -motionAt 3.1 -AppleLanguages "(fa)" -AppleLocale fa_IR
+for t in 0.2 0.65 1.1; do shot "M8-away-$t" -demo calls-offline -motionAt $t -AppleLanguages "(en)" -AppleLocale en_US; done
+for t in 0.1 0.28 0.5 0.9; do shot "M8-done-$t" -demo pairing-done-code -motionAt $t -AppleLanguages "(en)" -AppleLocale en_US; done
+shot M8-done-scan -demo pairing-done -motionAt 0.9 -AppleLanguages "(en)" -AppleLocale en_US
+shot M8-done-fa -demo pairing-done-code -motionAt 0.9 -AppleLanguages "(fa)" -AppleLocale fa_IR
+shot M8-card -demo messages-card -AppleLanguages "(en)" -AppleLocale en_US
+shot M8-card-fa -demo messages-card -AppleLanguages "(fa)" -AppleLocale fa_IR
