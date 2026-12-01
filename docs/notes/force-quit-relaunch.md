@@ -13,8 +13,10 @@ Question: after the user swipes iBridge away (force quit), can it relink by itse
 - Swiped while linked (18:31:44): bluetoothd `Session … will be persisted, as it was performing long-term action … persistUserKilledASKApplications:1`; Android saw no disconnect.
 - Galaxy's next message (`status`, 18:33:11.030): bluetoothd `Resurrecting zombie application`, launch state `BG-Active` (no touch), app `launched … state restoration … live` at 18:33:11.87; Android `← hello` 18:33:11.80. 0.8 s from message to live.
 - Swiped and nothing sent for 5 min (18:26:29 → 18:31:40): link held the whole time, no relaunch needed.
+- Swiped (18:40:36), then the Galaxy's Bluetooth off and on: the link loss resurrected iBridge in the background at 18:40:43 (`link lost`, pending connect), and with Bluetooth back it was `live` at 18:41:11, no touch. (The Galaxy had dropped off adb by then, so this run has the iPhone's log only; `live` needs Android's answer.)
 
 ## What this means
-- Any message from the Galaxy (text, ring, status) wakes a swiped-away iBridge. The message that wakes it is lost with the old session, but the new session's catch-up covers it: texts come by cursor sync and notify when unread and < 10 min old (`Store.page`, codes too); a ringing call is sent again after `hello`.
-- Not tried: a real incoming text or call while swiped away; the Galaxy going out of range while swiped away; an iPhone reboot; on reopening, the link dropped once and relinked within 1.3 s (18:31:41).
+- Seen once each: a message from the Galaxy (a `status`) and a link loss each woke a swiped-away iBridge; texts and rings travel the same way, but were not sent in these runs. The message that wakes it is lost with the old session, but by reading the code the new session's catch-up covers it: texts come by cursor sync and notify when unread and < 10 min old (`Store.page`, codes too); a ringing call is sent again after `hello`.
+- Not tried: a real incoming text or call while swiped away; an iPhone reboot.
+- Seen once in two reopens after a swipe (18:31:41): restoring onto the live link, the handshake failed with `badPacket("unexpected packet 32")` (a `DATA` before the session was live) and relinked in 1.4 s.
 - Cost: with these keys, scans return only accessories set up through AccessorySetupKit, so pairing a new phone (QR or code) needs Apple's accessory picker first, and Unlink should remove the accessory. That is a design change to approve before building it. Going back to a build without the keys: not tried.
