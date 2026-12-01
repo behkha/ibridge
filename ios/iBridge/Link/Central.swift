@@ -548,6 +548,7 @@ final class Central: NSObject {
     }
 
     private func ready() {
+        guard handshake == nil else { return } // one handshake per link
         let h = Handshake(identity: Identity.shared, myName: deviceName())
         handshake = h
         do {
@@ -798,6 +799,9 @@ extension Central: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         MainActor.assumeIsolated {
+            // A second look at the services (the watchdog's, or iBridge coming back on screen) can end after the first one:
+            // subscribing again would start a second handshake on this link, and Android refuses that one.
+            guard rx == nil else { return }
             rx = service.characteristics?.first { $0.uuid == Proto.rx }
             // Missing when discovery raced Android re-adding its service: start over rather than sit idle.
             guard rx != nil, let tx = service.characteristics?.first(where: { $0.uuid == Proto.tx }) else {
