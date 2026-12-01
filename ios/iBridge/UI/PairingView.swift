@@ -47,7 +47,10 @@ struct PairingView: View {
         guard done == nil else { return }
         guard Motion.active else { dismiss(); return }
         withAnimation(.linear(duration: 0.17)) { done = .now }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { dismiss() }
+        AccessibilityNotification.Announcement(String(localized: "Linked to \(Fmt.isolate(store.peerName))")).post()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
+            if store.peer != nil, store.pairingError == nil { dismiss() } else { done = nil } // unlinked meanwhile
+        }
     }
 
     /// The tick's place, under the heading: the boxes' or the reticle's own, and the words below it.
@@ -56,7 +59,7 @@ struct PairingView: View {
             DotTick(t: t, size: size, radius: radius)
                 .overlay(alignment: .bottom) {
                     Text("Linked to \(Fmt.isolate(store.peerName))").font(.app(22, .semibold)).foregroundStyle(ink)
-                        .multilineTextAlignment(.center).fixedSize()
+                        .multilineTextAlignment(.center).lineLimit(2).frame(width: 320).fixedSize(horizontal: false, vertical: true)
                         .opacity(t < 0.283 ? 0 : 1 - Table.at(t - 0.283, Table.words, 0.667) / 214)
                         .offset(y: 46 - size.height / 2 + 48)
                 }
@@ -74,7 +77,7 @@ struct PairingView: View {
         ZStack {
             Palette.camera.ignoresSafeArea()
             QRScanner(frozen: store.cardOpen) { text in
-                guard !busy, !confirmUnlink, store.pairingError == nil || text != lastQR, let start = PairingStart.parse(text) else { return }
+                guard !busy, done == nil, !confirmUnlink, store.pairingError == nil || text != lastQR, let start = PairingStart.parse(text) else { return }
                 lastQR = text
                 begin(start)
             }
@@ -106,7 +109,7 @@ struct PairingView: View {
                 }
                     .transition(.identity)
                     .overlay {
-                        if !hasCamera { Text("Camera not available").font(.app(15)).foregroundStyle(.white.opacity(0.8)) }
+                        if !hasCamera, done == nil { Text("Camera not available").font(.app(15)).foregroundStyle(.white.opacity(0.8)) }
                     }
                 Spacer(minLength: 24)
                 VStack(spacing: 12) {

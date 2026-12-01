@@ -40,7 +40,7 @@ struct LinkPill: View {
             onTap()
         } label: {
             Group {
-                if let play { PillPlayView(play: play, to: store.peerName, target: width) } else { PillLabel() }
+                if let play { PillPlayView(play: play, to: PillLabel.words(.linked, store), target: width) } else { PillLabel() }
             }
             .background { PillLabel().fixedSize().hidden().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 } }
         }
@@ -68,7 +68,7 @@ struct LinkPill: View {
         guard shown, Motion.active, !Motion.calm, Motion.frozen == nil else { play = nil; return }
         switch new {
         case .connecting:
-            play = PillPlay(from: PillLabel.words(old, store), width: width, start: .now)
+            play = PillPlay(from: PillLabel.words(old, store), linkedFrom: old == .linked, width: width, start: .now)
         case .linked where old != .unpaired:
             var p = play ?? PillPlay(from: PillLabel.words(old, store), width: width, start: .now)
             p.linked = max(p.start.addingTimeInterval(PillPlay.shortest), Date().addingTimeInterval(0.27))
@@ -123,6 +123,7 @@ struct PillLabel: View {
         }
         .background(background)
         .clipShape(Capsule())
+        .animation(Motion.active ? .easeInOut(duration: 0.2) : nil, value: store.link)
     }
 
     static func words(_ link: LinkState, _ store: Store) -> String {
@@ -155,6 +156,7 @@ struct PillLabel: View {
 
 struct PillPlay: Equatable {
     var from: String
+    var linkedFrom = false
     var width: CGFloat
     var start: Date
     /// When the name may spring in; nil while the phones still connect.
@@ -194,7 +196,7 @@ private struct PillPlayView: View {
     private func old(_ t: Double) -> some View {
         HStack(spacing: 8) {
             let p = t / 0.09
-            LinkGlyph(linked: false, color: Palette.secondary).opacity(max(0, 1 - p)).offset(y: 12 * p)
+            LinkGlyph(linked: play.linkedFrom, color: Palette.secondary).opacity(max(0, 1 - p)).offset(y: 12 * p)
             Letters(text: play.from) { i, n in
                 let p = Table.ramp(t, Double(i + 1) * 0.14 / Double(n), Double(i + 1) * 0.14 / Double(n) + 0.09)
                 return (1 - p, 12 * p)

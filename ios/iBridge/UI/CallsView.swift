@@ -4,6 +4,9 @@ struct CallsView: View {
     @Environment(Store.self) private var store
     var onPill: () -> Void
     @State private var missedOnly = false
+    @State private var moves = ListMoves()
+
+    private struct Shown: Equatable { var missed: Bool; var keys: [ListMoves.Key] }
 
     /// Consecutive calls from one number with the same outcome fold into one row: "Mom (2)".
     private var rows: [(call: Call, count: Int)] {
@@ -35,10 +38,12 @@ struct CallsView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(rows, id: \.call.id) { row in
-                        CallCell(call: row.call, count: row.count).transition(.opacity)
+                        CallCell(call: row.call, count: row.count).modifier(PushedRow(id: row.call.id, moves: moves))
                     }
                 }
-                .animation(Motion.calm ? .easeInOut(duration: 0.2) : .table(Table.push, 0.4), value: rows.map(\.call.id))
+                .onChange(of: Shown(missed: missedOnly, keys: rows.map { .init(id: $0.call.id, last: $0.call.id) })) { old, new in
+                    if old.missed == new.missed, store.syncProgress == nil, let m = ListMoves.between(old.keys, new.keys) { moves = m }
+                }
             }
         }
         .background(Palette.page)

@@ -22,7 +22,7 @@ struct RootView: View {
         }
         .environment(\.symbolVariants, .none)
         .tint(Palette.accent)
-        .fullScreenCover(isPresented: $pairing) { PairingView() }
+        .fullScreenCover(isPresented: $pairing, onDismiss: { Appearance.current.apply() }) { PairingView() }
         .fullScreenCover(item: Binding(get: { store.callShown ? store.activeCall : nil }, set: { if $0 == nil { store.callShown = false } })) { c in
             // The item is the call as it was when the screen opened.
             CallScreen(call: store.activeCall ?? c).zoom(from: Motion.shared.callSource, callSpace)
@@ -70,10 +70,17 @@ private struct MotionHost: ViewModifier {
         content
             .overlay { if let pill = motion.pill { DropCard(pill: pill) } }
             .overlay { FlightLayer() }
-            .statusBarHidden(motion.pill != nil) // its dark digits would not read on the dim
+            .statusBarHidden(motion.pill != nil && Motion.hidesStatusBar) // its dark digits would not read on the dim
             .onChange(of: store.link) { old, new in motion.link(old, new, inCall: store.inCall) }
             .onChange(of: store.peer == nil) { if store.peer == nil { motion.pill = nil } }
-            .onChange(of: store.activeCall == nil) { if store.activeCall == nil { motion.callSource = nil } }
+            .onChange(of: store.callShown && store.activeCall != nil) { _, shown in
+                guard !shown else { return }
+                // After the screen has gone back into its strip. The cover was dark: the window keeps the chosen look.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    Appearance.current.apply()
+                    if !store.callShown { motion.callSource = nil }
+                }
+            }
             .onChange(of: tab) { motion.pill = nil }
             .onChange(of: scenePhase, initial: true) { _, now in
                 if now == .background { motion.stop() } else { motion.opened(store.link, inCall: store.inCall, active: now == .active) }
@@ -115,6 +122,7 @@ private struct DropCard: View {
             }
         }
         .ignoresSafeArea()
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
         .onAppear {

@@ -70,6 +70,9 @@ final class Motion {
     /// Not on screen since it was last open.
     @ObservationIgnored private var away = true
     @ObservationIgnored private var pillFrame: CGRect?
+    /// Hiding an iPhone SE's status bar would move the page up under the card.
+    static var hidesStatusBar: Bool { (Appearance.windows.first?.safeAreaInsets.top ?? 0) > 20 }
+
     @ObservationIgnored private var leave: Task<Void, Never>?
 
     static var calm: Bool { UIAccessibility.isReduceMotionEnabled }
@@ -88,7 +91,10 @@ final class Motion {
     }
 
     func tapped(_ frame: CGRect) { pillFrame = frame }
-    func openCard(demo: Bool = false) { pill = pillFrame ?? (demo ? CGRect(x: 280, y: 68, width: 106, height: 32) : nil) }
+    func openCard(demo: Bool = false) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        pill = pillFrame ?? (demo ? CGRect(x: 280, y: 68, width: 106, height: 32) : nil)
+    }
 
     func link(_ old: LinkState, _ new: LinkState, inCall: Bool) {
         if case .outOfReach(let since) = new {
@@ -105,7 +111,8 @@ final class Motion {
             }
         } else {
             leave?.cancel()
-            Motion.run(.table(Table.push, 0.4)) { awaySince = nil }
+            // Unlinked: the strip's name is gone with the phone, so it does not linger.
+            if new == .unpaired { awaySince = nil } else { Motion.run(.table(Table.push, 0.4)) { awaySince = nil } }
         }
     }
 
@@ -296,7 +303,7 @@ struct RollText: View {
                     HStack(spacing: 0) {
                         // Counted from the last digit: 9 → 10 rolls the 9, and the 1 comes in.
                         let n = run.text.count
-                        ForEach(Array(run.text.enumerated()), id: \.offset) { i, c in RollDigit(text: String(c)).id(n - i) }
+                        ForEach(run.text.enumerated().map { Digit(id: n - $0, text: String($1)) }) { RollDigit(text: $0.text) }
                     }
                     .environment(\.layoutDirection, .leftToRight)
                 } else {
@@ -307,6 +314,8 @@ struct RollText: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
     }
+
+    private struct Digit: Identifiable { var id: Int; var text: String }
 
     private static func runs(_ s: String) -> [(text: String, digits: Bool)] {
         var out: [(text: String, digits: Bool)] = []
@@ -349,40 +358,68 @@ private struct RollDigit: View {
 
 // MARK: lists
 
-/// A row whose place changed: the ones pushed down travel together, the new one appears and settles (a table each).
+/// What a list's last change did to its rows.
+struct ListMoves: Equatable {
+    struct Key: Equatable { var id: String; var last: String }
+
+    var at = Date.distantPast
+    var shift: [String: Int] = [:]
+    var fresh: Set<String> = []
+
+    /// Rows that went up with something new in them, or were not there, are fresh; the rest slide by their rows.
+    static func between(_ old: [Key], _ new: [Key]) -> ListMoves? {
+        guard !old.isEmpty, old != new else { return nil }
+        let was = Dictionary(old.enumerated().map { ($1.id, (i: $0, last: $1.last)) }, uniquingKeysWith: { a, _ in a })
+        var m = ListMoves(at: .now)
+        for (i, k) in new.enumerated() {
+            if let o = was[k.id] {
+                if i < o.i, k.last != o.last { m.fresh.insert(k.id) } else if i != o.i { m.shift[k.id] = i - o.i }
+            } else {
+                m.fresh.insert(k.id)
+            }
+        }
+        return m.fresh.count <= 3 ? m : nil // a long sync is not news
+    }
+}
+
 struct PushedRow: ViewModifier {
-    var index: Int
     var id: String
+    var moves: ListMoves
     @State private var height: CGFloat = 0
     @State private var y: CGFloat = 0
     @State private var seen: Double = 1
+    @State private var played = Date.distantPast
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .offset(y: y)
             .opacity(seen)
-            .onChange(of: Place(id: id, index: index)) { was, now in
-                guard was.id == now.id, was.index != now.index, Motion.active, !Motion.calm, Motion.frozen == nil else { return }
-                if now.index == was.index + 1 {
-                    y = -height
-                    withAnimation(.table(Table.push, 0.4)) { y = 0 }
-                } else if now.index < was.index {
-                    y = -27
-                    seen = 0
-                    withAnimation(.table([0, 40, 70, 100], 0.3)) { seen = 1 }
-                    withAnimation(.table(Table.enter, 0.3).delay(0.1)) { y = 0 }
-                }
-            }
+            .onChange(of: moves) { play() }
+            .onAppear { if moves.fresh.contains(id), Date().timeIntervalSince(moves.at) < 0.4 { play() } }
     }
 
-    private struct Place: Equatable { var id: String; var index: Int }
+    private func play() {
+        guard played != moves.at, Motion.active, Motion.frozen == nil else { return }
+        played = moves.at
+        if moves.fresh.contains(id) {
+            seen = 0
+            if Motion.calm { withAnimation(.easeInOut(duration: 0.2)) { seen = 1 }; return }
+            y = -27
+            withAnimation(.table([0, 40, 70, 100], 0.3)) { seen = 1 }
+            withAnimation(.table(Table.enter, 0.3).delay(0.1)) { y = 0 }
+        } else if let n = moves.shift[id], !Motion.calm {
+            y = -height * CGFloat(min(max(n, -3), 3))
+            withAnimation(.table(Table.push, 0.4)) { y = 0 }
+        }
+    }
 }
 
 /// A text that arrives while its conversation is open.
 struct RisingBubble: ViewModifier {
     var fresh: Bool
     var delay: Double
+    var risen: () -> Void
     @State private var here = false
 
     func body(content: Content) -> some View {
@@ -391,7 +428,8 @@ struct RisingBubble: ViewModifier {
             .offset(y: here || !fresh ? 0 : 12)
             .onAppear {
                 guard fresh, !here else { return }
-                if Motion.active, !Motion.calm { withAnimation(.easeOut(duration: 0.47).delay(delay)) { here = true } } else { here = true }
+                Motion.run(.easeOut(duration: 0.47).delay(delay)) { here = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.5, execute: risen)
             }
     }
 }

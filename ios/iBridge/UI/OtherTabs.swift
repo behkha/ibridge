@@ -111,15 +111,28 @@ struct KeypadView: View {
 private struct TypedNumber: View {
     var text: String
 
+    private struct Char: Identifiable { var id: Int; var text: String }
+
+    /// A digit keeps its identity when a space is put before it.
+    private var chars: [Char] {
+        var digits = 0, spaces = 0
+        return text == " " ? [] : text.map { c in
+            if c == " " { spaces += 1; return Char(id: -spaces, text: " ") }
+            digits += 1
+            return Char(id: digits, text: String(c))
+        }
+    }
+
     var body: some View {
         Group {
             if text.count > 14 {
                 Text(text).tracking(1).minimumScaleFactor(0.5)
             } else {
                 HStack(spacing: 1) {
-                    ForEach(Array(text.enumerated()), id: \.offset) { _, c in
-                        Text(String(c))
-                            .transition(.asymmetric(insertion: .scale(scale: 0.78).combined(with: .opacity).animation(.easeOut(duration: 0.15)), removal: .identity))
+                    Text(" ").frame(width: 0) // keeps the line's height
+                    ForEach(chars) { c in
+                        Text(c.text)
+                            .transition(.asymmetric(insertion: Motion.calm ? .identity : .scale(scale: 0.78).combined(with: .opacity).animation(.easeOut(duration: 0.15)), removal: .identity))
                     }
                 }
                 .animation(Motion.calm ? nil : .easeOut(duration: 0.2), value: text)

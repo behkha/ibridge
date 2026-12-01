@@ -5,6 +5,7 @@ struct MessagesView: View {
     var onPill: () -> Void
     @State private var query = ""
     @State private var path: [Route] = []
+    @State private var moves = ListMoves()
 
     private var rows: [ThreadRow] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -23,11 +24,11 @@ struct MessagesView: View {
                 }
                 if let code = store.freshCode, query.isEmpty { CodeCard(code: code) }
                 List {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                    ForEach(rows) { row in
                         let pin = Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
                         Button { fly(row, contact: false) { path = [.chat(Chat(thread: row.id, addr: row.addr))] } } label: {
                             ThreadCell(row: row)
-                                .modifier(PushedRow(index: query.isEmpty ? i : 0, id: row.id))
+                                .modifier(PushedRow(id: row.id, moves: moves))
                         }
                             .buttonStyle(.plain)
                             .accessibilityAction(named: "Contact") { if let c = store.contact(for: row.addr) { path = [.contact(c.id)] } }
@@ -46,6 +47,9 @@ struct MessagesView: View {
                 }
                 .listStyle(.plain)
                 .environment(\.defaultMinListRowHeight, 0)
+                .onChange(of: query.isEmpty ? rows.map { ListMoves.Key(id: $0.id, last: $0.last.id) } : []) { old, new in
+                    if store.syncProgress == nil, let m = ListMoves.between(old, new) { moves = m }
+                }
                 .scrollDismissesKeyboard(.immediately)
             }
             .background(Palette.page)
@@ -124,6 +128,7 @@ struct ConversationView: View {
     @State private var pinShown = 0
     /// The texts there when it opened, and those that rose since.
     @State private var known: Set<String>?
+    @State private var opened = Date.now
 
     var body: some View {
         // A "to:" thread holds only queued texts: once Android's copy arrives, the number's real thread takes over.
@@ -171,7 +176,9 @@ struct ConversationView: View {
                                 // Resend; the new copy replaces the failed one here (Android keeps its own record).
                                 store.retry(m)
                             }
-                            .modifier(RisingBubble(fresh: isFresh(m), delay: prev.map(isFresh) == true && m.ts.timeIntervalSince(prev?.ts ?? m.ts) < 2 ? 0.233 : 0))
+                            .modifier(RisingBubble(fresh: isFresh(m), delay: 0.233 * Double(items[..<i].reversed().prefix(2).prefix { isFresh($0) }.count)) {
+                                known?.insert(m.id)
+                            })
                             .id(m.id)
                         }
                     }
@@ -204,7 +211,7 @@ struct ConversationView: View {
         // Read as seen: on open, on each new text while open, and on coming back to the app.
         .onAppear {
             seen(thread)
-            if known == nil { known = Set(items.map(\.id)) }
+            if known == nil { known = Set(items.map(\.id)); opened = .now }
         }
         .onChange(of: thread) { seen(thread) }
         .onChange(of: items.last?.id) { seen(thread) }
@@ -244,7 +251,8 @@ struct ConversationView: View {
     /// Arrived since it opened. Android's copy of a text sent from here replaces the queued one, which rose already.
     private func isFresh(_ m: SMS) -> Bool {
         guard let known else { return false }
-        return !known.contains(m.id) && (m.incoming || m.id.hasPrefix("out-"))
+        // Older than this visit: a sync brought it.
+        return !known.contains(m.id) && m.ts > opened.addingTimeInterval(-15) && (m.incoming || m.id.hasPrefix("out-"))
     }
 
     /// Same direction, same day, under 10 minutes apart: one group, one time label.
@@ -357,7 +365,7 @@ private struct Bubble: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(m.incoming ? Palette.field : Palette.fill, in: shape)
                 .compositingGroup()
-                .opacity(m.incoming || m.state == "ok" ? 1 : 0.55)
+                .opacity(m.incoming || m.state == "ok" ? 1 : 0.88)
                 .contentShape(.contextMenuPreview, shape)
                 .contextMenu {
                     Button { UIPasteboard.general.string = m.body } label: { Label("Copy", systemImage: "doc.on.doc") }

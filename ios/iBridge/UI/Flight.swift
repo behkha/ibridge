@@ -46,6 +46,7 @@ extension View {
     /// Where a flight starts or lands.
     func flightMark(_ key: String) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Flight.shared.frames[key] = $0 }
+            .onDisappear { Flight.shared.frames[key] = nil }
     }
 }
 
