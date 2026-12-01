@@ -256,7 +256,9 @@ object CallHelper {
         val e = JSONObject().put("e", "check")
         try { downlinkRecord().apply { startRecording(); e.put("read", read(ShortArray(Wire.FRAME), 0, Wire.FRAME)); stop(); release() }; e.put("record", true) }
         catch (t: Throwable) { e.put("record", false).put("recordErr", cause(t)) }
-        try { uplinkTrack().apply { play(); write(ShortArray(Wire.FRAME), 0, Wire.FRAME); stop(); release() }; e.put("track", true) }
+        // Opened, never played: outside a call nothing drains it, so it would stay active, and the phone's audio would
+        // retry its failing write about 80 times a second until this process dies.
+        try { uplinkTrack().release(); e.put("track", true) }
         catch (t: Throwable) { e.put("track", false).put("trackErr", cause(t)) }
         log("check: $e")
         event(e)
@@ -326,6 +328,7 @@ object CallHelper {
         private val down = AtomicInteger(); private val up = AtomicInteger(); private val silent = AtomicInteger(); private val upDropped = AtomicInteger()
         /** Uplink queue at each take, and ms of sound the track held ahead of the call after each write (min/avg/max). */
         private val upDepth = Spread(); private val trackMs = Spread()
+        private val downLevel = Level(); private val upLevel = Level()
         private var underrunsBefore = 0
 
         /** Debug: new uplink buffer sizes, applied at once (`{"c":"tune","trackFrames":n,"upPrime":n,"upSpare":n}`). */
@@ -377,6 +380,7 @@ object CallHelper {
             if (r == null || t == null) { r?.release(); t?.release(); restore(); event(JSONObject().put("e", "relay").put("on", false).put("err", "open failed")); return }
             record = r; track = t
             underrunsBefore = 0
+            downLevel.take(); upLevel.take()
             synchronized(upQueue) { upQueue.clear() }
             running = true
             val g = ++gen
@@ -393,11 +397,13 @@ object CallHelper {
             micBefore = null; volBefore = null
             if (!running) { restore(); return }
             running = false
-            // stop() unblocks a read or write in progress; the loops are let go (at most 500 ms each) before release.
+            // stop() and pause() unblock a read or write in progress; the loops are let go (at most 500 ms each) before release.
+            // The track is paused and flushed, not stopped: what it holds never drains once the call is over (see check()).
             record?.let { runCatching { it.stop() } }
-            track?.let { runCatching { it.stop() } }
+            track?.let { runCatching { it.pause() } }
             loops.filter { it !== Thread.currentThread() }.forEach { it.join(500) }
             loops = emptyList()
+            track?.let { runCatching { it.flush() } }
             record?.release(); track?.release()
             record = null; track = null
             restore()
@@ -467,6 +473,7 @@ object CallHelper {
                         if (n < 0) { if (live(g)) fail(g, "downlink read $n"); return }
                         got += n
                     }
+                    downLevel.add(buf)
                     bytes.clear(); bytes.asShortBuffer().put(buf)
                     client?.send(Wire.PCM, bytes.array().copyOf())
                     down.incrementAndGet()
@@ -494,7 +501,7 @@ object CallHelper {
             val ts = android.media.AudioTimestamp()
             try {
                 log("uplink track: ${t.setBufferSizeInFrames(trackFrames)} of ${t.bufferCapacityInFrames} frames, latency ${trackLatency(t)} ms")
-                t.play()
+                if (live(g)) t.play()
                 while (live(g)) {
                     val frame = synchronized(upQueue) {
                         val size = upQueue.size
@@ -514,6 +521,7 @@ object CallHelper {
                     if (frame != null) { ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm); up.incrementAndGet() }
                     else { pcm.fill(0); silent.incrementAndGet() }
                     mixDtmf(pcm)
+                    upLevel.add(pcm)
                     val w = t.write(pcm, 0, Wire.FRAME)
                     if (w < 0) { if (live(g)) fail(g, "uplink write $w"); return }
                     written += w
@@ -543,8 +551,9 @@ object CallHelper {
                 enforce()
                 val d = down.getAndSet(0); val u = up.getAndSet(0); val s = silent.getAndSet(0); val x = upDropped.getAndSet(0)
                 val q = upDepth.take(); val tm = trackMs.take()
+                val dl = downLevel.take(); val ul = upLevel.take()
                 val runs = (track?.underrunCount ?: 0).let { total -> (total - underrunsBefore).also { underrunsBefore = total } }
-                Log.i(TAG, "helper: relay down=$d up=$u silent=$s upDropped=$x upQueue=$q trackMs=$tm underruns=$runs")
+                Log.i(TAG, "helper: relay down=$d up=$u silent=$s upDropped=$x upQueue=$q trackMs=$tm underruns=$runs level down $dl up $ul")
                 event(JSONObject().put("e", "stats").put("down", d).put("up", u).put("silent", s).put("upDropped", x).put("upQueue", q)
                     .put("track", tm).put("underruns", runs))
             }
@@ -556,6 +565,17 @@ object CallHelper {
         private var n = 0; private var sum = 0L; private var min = Int.MAX_VALUE; private var max = Int.MIN_VALUE
         @Synchronized fun add(v: Int) { n++; sum += v; if (v < min) min = v; if (v > max) max = v }
         @Synchronized fun take(): String = (if (n == 0) "-" else "$min/${sum / n}/$max").also { n = 0; sum = 0; min = Int.MAX_VALUE; max = Int.MIN_VALUE }
+    }
+
+    /** rms/peak dBFS of the sound since the last [take], for the once-a-second stats: frames that flow may still be silent. */
+    private class Level {
+        private var sum = 0.0; private var n = 0; private var peak = 0
+        @Synchronized fun add(pcm: ShortArray) {
+            for (v in pcm) { val a = kotlin.math.abs(v.toInt()); sum += a.toDouble() * a; if (a > peak) peak = a }
+            n += pcm.size
+        }
+        @Synchronized fun take(): String = (if (n == 0) "-" else if (peak == 0) "zero" else "${db(kotlin.math.sqrt(sum / n))}/${db(peak.toDouble())}").also { sum = 0.0; n = 0; peak = 0 }
+        private fun db(v: Double) = (20 * kotlin.math.log10(v / 32768)).toInt().toString()
     }
 
     /** Under -40 dBFS: a frame that can be dropped unheard. */
