@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import UserNotifications
 
@@ -48,6 +49,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     @MainActor static var central: Central?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let state = application.applicationState == .active ? "active" : application.applicationState == .inactive ? "inactive" : "background"
+        let why = (launchOptions ?? [:]).keys.map(\.rawValue).sorted().joined(separator: ",")
+        Logger(subsystem: "app.ibridge", category: "link").notice("launched, app state \(state, privacy: .public), options [\(why, privacy: .public)]")
         UNUserNotificationCenter.current().delegate = self
         // Registered here, once the app has launched: from the SwiftUI App init the call category's
         // Decline / Text back buttons were silently missing on a real iPhone.

@@ -61,7 +61,11 @@ final class Central: NSObject {
         calls.send = { [weak self] m in self?.send(m) ?? false }
         calls.sendAudio = { [weak self] plain, at in self?.sendAudio(plain, at: at) }
         retired = Keychain.read("ibridge-retired").flatMap { try? JSONDecoder().decode(PairedPeer.self, from: $0) }
-        manager = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionRestoreIdentifierKey: "app.ibridge.central"])
+        // Held until AccessorySetupKit has migrated the paired phone (Accessories); at once after that.
+        Accessories.shared.whenCentralAllowed(peripheral: lastKnown, name: store.peer?.name) { [weak self] in
+            guard let self else { return }
+            manager = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionRestoreIdentifierKey: "app.ibridge.central"])
+        }
         // Never sit idle while not linked, and never trust a "linked" state Android no longer shares.
         watchdog = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkLink() }
@@ -90,7 +94,7 @@ final class Central: NSObject {
 
     func cancelPairing() {
         pairing = nil
-        if store.peer == nil { disconnect(); manager.stopScan() }
+        if store.peer == nil { disconnect(); manager?.stopScan() }
     }
 
     func unpair() {
@@ -222,7 +226,7 @@ final class Central: NSObject {
     /// Keeps a scan and a pending connect running while not linked. With `probe`, pings a link that looks live:
     /// a restarted Android can leave the radio link up with no session behind it.
     private func checkLink(probe: Bool = false) {
-        guard manager.state == .poweredOn, store.peer != nil || pairing != nil || retired != nil else { return }
+        guard manager != nil, manager.state == .poweredOn, store.peer != nil || pairing != nil || retired != nil else { return }
         if let sent = pingSentAt, Date().timeIntervalSince(sent) > 5 {
             log.notice("no pong in 5 s; dropping a dead link")
             pingSentAt = nil
@@ -246,7 +250,7 @@ final class Central: NSObject {
     }
 
     private func connectOrScan() {
-        guard manager.state == .poweredOn, peripheral == nil else { return }
+        guard manager != nil, manager.state == .poweredOn, peripheral == nil else { return }
         if pairing == nil, store.peer == nil, retired == nil { return }
         if pairing == nil, let id = lastKnown, !isIgnored(id), let p = manager.retrievePeripherals(withIdentifiers: [id]).first {
             log.notice("pending connect to last known \(id.uuidString.prefix(8), privacy: .public)")
@@ -269,7 +273,7 @@ final class Central: NSObject {
     }
 
     private func disconnect() {
-        if let p = peripheral { manager.cancelPeripheralConnection(p) }
+        if let p = peripheral { manager?.cancelPeripheralConnection(p) }
         reset()
     }
 
@@ -364,7 +368,7 @@ final class Central: NSObject {
                 log.notice("live with the unlinked phone: telling it unpair")
                 send(["t": "unpair"]) // retired ends when that phone answers NOT_PAIRED on the next try
                 retiredID = peripheral?.identifier
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.disconnect(); self?.manager.stopScan() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.disconnect(); self?.manager?.stopScan() }
             case .live:
                 log.notice("live")
                 retryDelay = 1
