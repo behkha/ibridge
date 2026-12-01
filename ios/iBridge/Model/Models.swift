@@ -34,6 +34,7 @@ struct ActiveCall: Equatable, Identifiable {
     enum Phase { case calling, active, failed }
     var id: UUID
     var addr: String
+    var name: String? = nil
     var outgoing: Bool
     var phase = Phase.calling
     var since: Date?    // connected

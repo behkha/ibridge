@@ -5,7 +5,7 @@ import SwiftUI
 // incoming calls; for a call placed in the app, the app shows one.
 
 private extension Store {
-    func callName(_ c: ActiveCall) -> String { contactName(for: c.addr) ?? Fmt.ltr(Fmt.phone(c.addr)) }
+    func callName(_ c: ActiveCall) -> String { contactName(for: c.addr) ?? c.name ?? Fmt.ltr(Fmt.phone(c.addr)) }
 }
 
 /// "Calling…", the time once connected, or "Call failed".
@@ -38,7 +38,7 @@ struct CallStrip: View {
         if let c = store.activeCall {
             Button { store.callShown = true } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "phone.fill").font(.system(size: 16))
+                    Image(systemName: "phone.fill").font(.system(size: 16)).accessibilityHidden(true)
                     Text(store.callName(c)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     CallStatus(call: c)
                 }
@@ -48,6 +48,7 @@ struct CallStrip: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .accessibilityHint("Opens the call screen")
         }
     }
 }
@@ -104,7 +105,7 @@ struct CallScreen: View {
             if store.isDemo { keypad = Demo.scenario()?.name == "call-keypad" }
             routeChanged()
         }
-        .onDisappear { UIDevice.current.isProximityMonitoringEnabled = false }
+        .onChange(of: failed) { if failed { AccessibilityNotification.Announcement(String(localized: "Call failed")).post() } }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)) { _ in routeChanged() }
     }
 
@@ -133,7 +134,7 @@ struct CallScreen: View {
     private func key(_ title: LocalizedStringKey, _ icon: String, _ side: CGFloat, on: Bool = false, fill: Color = .white.opacity(0.2), _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             VStack(spacing: 7) {
-                Image(systemName: icon).font(.system(size: side * 0.36))
+                Image(systemName: icon).font(.system(size: side * 0.36)).accessibilityHidden(true)
                     .foregroundStyle(on ? Color(hex: 0x1C232D) : .white)
                     .frame(width: side, height: side)
                     .background(on ? .white : fill, in: Circle())
@@ -168,18 +169,15 @@ struct CallScreen: View {
     /// The earpiece and the speaker take turns; with AirPods or a car there, iOS's own list opens.
     private func changeRoute() {
         let s = AVAudioSession.sharedInstance()
-        if s.availableInputs?.contains(where: { $0.portType != .builtInMic }) == true {
-            picker.open()
+        if s.availableInputs?.contains(where: { $0.portType != .builtInMic }) == true, picker.open() {
+            return
         } else {
             try? s.overrideOutputAudioPort(speaker ? .none : .speaker)
         }
     }
 
     private func routeChanged() {
-        let out = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType)
-        speaker = out.contains(.builtInSpeaker) && store.inCall && !store.isDemo
-        // The screen goes dark at the ear, only while the sound comes from the earpiece.
-        UIDevice.current.isProximityMonitoringEnabled = out.contains(.builtInReceiver)
+        speaker = store.inCall && AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
     }
 }
 
@@ -190,5 +188,10 @@ private struct RoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView { view }
     func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 
-    func open() { view.subviews.compactMap { $0 as? UIButton }.first?.sendActions(for: .touchUpInside) }
+    /// False if this iOS builds its button another way.
+    func open() -> Bool {
+        guard let button = view.subviews.lazy.compactMap({ $0 as? UIButton }).first else { return false }
+        button.sendActions(for: .touchUpInside)
+        return true
+    }
 }

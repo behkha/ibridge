@@ -2,6 +2,7 @@ import AVFoundation
 import CallKit
 import Foundation
 import os
+import UIKit
 
 /// Relayed calls (PROTOCOL.md 8): the iPhone's own call screen through CallKit, the call messages to Android,
 /// and the call's sound as `AUDIO` records. One call at a time. Main actor only.
@@ -25,6 +26,7 @@ final class CallManager: NSObject {
         let uuid: UUID
         let outgoing: Bool
         let addr: String
+        var name: String?       // Android's name for an incoming caller
         var call: String?       // Android's call id; for a dialed call, from its first `call.state`
         var req: String?        // our `call.dial` id
         var answered = false    // incoming: answered on this iPhone
@@ -40,6 +42,7 @@ final class CallManager: NSObject {
         didSet {
             if store.inCall != (relay != nil) { store.inCall = relay != nil }
             publish()
+            updateProximity()
         }
     }
     private var txSeq: UInt16 = 0
@@ -57,6 +60,9 @@ final class CallManager: NSObject {
         provider = CXProvider(configuration: config)
         super.init()
         provider.setDelegate(self, queue: nil) // main queue
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateProximity() }
+        }
         audio.onFrame = { [weak self] opus, at in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.sendFrame(opus, at: at) } }
         }
@@ -67,8 +73,9 @@ final class CallManager: NSObject {
 
     // MARK: placing a call
 
-    /// Keypad and call-back: places a call through Android. CallKit shows its own screen.
+    /// Keypad, call-back and contact page: places a call through Android. iBridge shows the call screen: iOS opens its own only for incoming calls.
     func dial(_ addr: String, sim: Int? = nil) {
+        if store.activeCall != nil, relay != nil { store.callShown = true } // one call at a time: the one there is
         guard relay == nil, store.canCall else { return }
         let uuid = UUID()
         relay = Relay(uuid: uuid, outgoing: true, addr: addr, req: UUID().uuidString)
@@ -123,14 +130,22 @@ final class CallManager: NSObject {
     /// Tells the call screen. An incoming call appears there once answered: until then CallKit's own screen rings.
     private func publish() {
         guard let r = relay, r.outgoing || r.answered else {
-            if store.activeCall != nil { store.activeCall = nil }
+            // A failed one stays until its moment is over.
+            if let c = store.activeCall, c.phase != .failed { store.activeCall = nil }
             return
         }
         let phase: ActiveCall.Phase = r.connected ? .active : .calling
-        let c = ActiveCall(id: r.uuid, addr: r.addr, outgoing: r.outgoing, phase: phase, since: r.since, muted: r.muted)
+        let c = ActiveCall(id: r.uuid, addr: r.addr, name: r.name, outgoing: r.outgoing, phase: phase, since: r.since, muted: r.muted)
         // A call placed here opens its screen; an answered one shows the strip.
         if store.activeCall?.id != c.id { store.callShown = c.outgoing }
         if store.activeCall != c { store.activeCall = c }
+    }
+
+    /// The screen goes dark at the ear, only during a call and while the sound comes from the earpiece.
+    private func updateProximity() {
+        let on = (relay.map { $0.outgoing || $0.answered } ?? false)
+            && AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInReceiver }
+        if UIDevice.current.isProximityMonitoringEnabled != on { UIDevice.current.isProximityMonitoringEnabled = on }
     }
 
     // MARK: messages from Android
@@ -154,7 +169,7 @@ final class CallManager: NSObject {
         // Not ready, or busy with another call (no call waiting): the phase-1 alert.
         guard store.callsReady, relay == nil else { return false }
         let uuid = UUID()
-        relay = Relay(uuid: uuid, outgoing: false, addr: addr, call: id)
+        relay = Relay(uuid: uuid, outgoing: false, addr: addr, name: m.str("name"), call: id)
         epoch += 1
         configureSession()
         let name = m.str("name") ?? store.contactName(for: addr)
@@ -259,7 +274,6 @@ final class CallManager: NSObject {
         let s = AVAudioSession.sharedInstance()
         do {
             try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
-            try? s.overrideOutputAudioPort(.none) // the last call's speaker
             try s.setPreferredIOBufferDuration(0.005) // 5 ms: each way waits up to one I/O buffer
         } catch {
             log.error("audio session setup failed: \(String(describing: error), privacy: .public)")
@@ -316,6 +330,7 @@ final class CallManager: NSObject {
     private func finish(failed: Bool = false) {
         let last = relay?.outgoing == true ? store.activeCall : nil
         relay = nil
+        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none) // the next call starts on the earpiece
         audio.muted = false // the next call starts unmuted, as CallKit shows it
         if failed, var c = last {
             c.phase = .failed
@@ -400,6 +415,7 @@ extension CallManager: CXProviderDelegate {
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         MainActor.assumeIsolated {
+            guard relay?.uuid == action.callUUID else { action.fulfill(); return } // the last call's: not this one's
             audio.muted = action.isMuted
             relay?.muted = action.isMuted
             action.fulfill()

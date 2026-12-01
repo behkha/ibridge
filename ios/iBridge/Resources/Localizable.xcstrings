@@ -970,6 +970,16 @@
           }
         }
       }
+    },
+    "Opens the call screen": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صفحهٔ تماس را باز می‌کند"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

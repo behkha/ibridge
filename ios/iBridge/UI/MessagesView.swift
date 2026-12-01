@@ -185,6 +185,7 @@ struct ConversationView: View {
         .onChange(of: thread) { seen(thread) }
         .onChange(of: items.last?.id) { seen(thread) }
         .onChange(of: scenePhase) { seen(thread) }
+        .onChange(of: covered) { seen(thread) }
         .onDisappear { if store.openThread == thread { store.openThread = nil } }
     }
 
@@ -206,9 +207,13 @@ struct ConversationView: View {
         }
     }
 
+    /// The call screen is over this one.
+    private var covered: Bool { store.callShown && store.activeCall != nil }
+
     private func seen(_ thread: String?) {
-        store.openThread = scenePhase == .active ? thread : nil
-        if scenePhase == .active, let thread { store.markRead(thread: thread) }
+        let visible = scenePhase == .active && !covered
+        store.openThread = visible ? thread : nil
+        if visible, let thread { store.markRead(thread: thread) }
     }
 
     /// Same direction, same day, under 10 minutes apart: one group, one time label.

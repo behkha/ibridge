@@ -122,8 +122,8 @@ struct TabHeader<Extra: View>: View {
             Text(title)
                 .font(.app(Font.isPersian ? 32 : 34, .bold))
                 .foregroundStyle(Palette.ink)
-            CallStrip()
             extra
+            CallStrip()
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
