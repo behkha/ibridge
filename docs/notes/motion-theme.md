@@ -46,3 +46,7 @@ See each option's "Differences" in the mockup. Also: the status bar hides while 
 5. Pill: card opens and closes, text in it readable, tabs under it untouched. 6. Row and photo open with the flight; swipe back works.
 7. New text: push, badge rolls; in the chat the bubble rises. 8. Strip ↔ call screen; sound untouched. 9. Sync end, Copy, keypad.
 10. Light, dark, English, Persian, Reduce Motion, background.
+
+## Runs
+- CI 46709652487, 46734753755 (37d0bb6) green; 86 screenshots read against the mockup in light and dark, English and Persian; still frames of link, dots and tick match.
+- iPhone 17, iOS 27.2.1, 2026-12-02, by the user's eye: flows 1, 2, 5, 6, 7, 8, 9 good. Not recorded; not tried: 3, 4, Persian and Reduce Motion (10).
