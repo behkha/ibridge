@@ -27,17 +27,21 @@ struct CallsView: View {
                 }
                 .pickerStyle(.segmented)
             }
-            if case .outOfReach(let since) = store.link {
+            if let since = Motion.shared.awaySince {
                 OutOfReachStrip(name: store.peerName, since: since,
                                 message: "\(store.peerName) is out of reach since \(Fmt.time(since)). Calling needs it nearby.")
+                    .transition(.opacity)
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(rows, id: \.call.id) { row in CallCell(call: row.call, count: row.count) }
+                    ForEach(rows, id: \.call.id) { row in
+                        CallCell(call: row.call, count: row.count).transition(.opacity)
+                    }
                 }
+                .animation(Motion.calm ? .easeInOut(duration: 0.2) : .table(Table.push, 0.4), value: rows.map(\.call.id))
             }
         }
-        .background(Color.white)
+        .background(Palette.page)
     }
 }
 

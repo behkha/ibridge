@@ -3,6 +3,8 @@ import UIKit
 /// Launch arguments `-demo <scenario>` fill the store with the mockups' content, for CI screenshots.
 /// Scenarios: messages, calls, calls-offline, conversation, keypad, keypad-text, contacts, settings, pairing, pairing-code,
 /// pairing-card, pairing-linking, pairing-closed, pairing-notfound, pairing-other (P5-Pairing).
+/// messages-card (the pill's card), messages-link (the pill relinking), pairing-done, pairing-done-code (M8-MotionTheme).
+/// `-appearance dark` sets the theme; `-motionAt 0.4` holds every clip at that second.
 /// Android relays calls in all of them (call key, blue call-back icons) except keypad-text and settings (the Settings row).
 /// No Bluetooth, no persistence.
 enum Demo {

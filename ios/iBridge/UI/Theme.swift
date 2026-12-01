@@ -1,35 +1,63 @@
 import SwiftUI
 import UIKit
 
-/// Tokens from the approved A Companion mockups (Main, A-Calls, A-Persian).
+/// Tokens from the approved A Companion mockups (Main, A-Calls, A-Persian), each with its dark value
+/// (M8-MotionTheme, "Black"). Text reaches 4.5:1 on every surface it is drawn on.
 enum Palette {
-    static let ink = Color(hex: 0x0E1A2B)
-    static let accent = Color(hex: 0x1D5BD8)
-    static let linked = Color(hex: 0x137A4B)
-    static let linkedBg = Color(hex: 0xE6F4EC)
-    static let linkedFill = Color(hex: 0xB9DFC9)
-    static let awayFill = Color(hex: 0xD5D9E0)
-    static let linkedInk = Color(hex: 0x0F5E3A)
-    static let away = Color(hex: 0xA65300)
-    static let awayBg = Color(hex: 0xFFF1E0)
-    static let awayInk = Color(hex: 0x7A3E00)
-    static let missed = Color(hex: 0xC4001A)
-    static let field = Color(hex: 0xEEF0F3)
-    static let secondary = Color(hex: 0x6B7380)
-    static let preview = Color(hex: 0x5B6472)
-    static let caption = Color(hex: 0x3F4A5A)
-    static let separator = Color(hex: 0xE3E6EB)
-    static let codeBg = Color(hex: 0xF1F5FE)
-    static let tabOff = Color(hex: 0x7A8291)
-    static let tabBg = Color(hex: 0xF9FAFB)
-    static let disabled = Color(hex: 0xB4BAC4)
+    static let page = dynamic(0xFFFFFF, 0x000000)
+    /// A group in Settings.
+    static let card = dynamic(0xFFFFFF, 0x15191F)
+    static let groupedBg = dynamic(0xF2F3F6, 0x000000)
+    static let field = dynamic(0xEEF0F3, 0x1B2027)
+    static let codeBg = dynamic(0xF1F5FE, 0x101B33)
+    static let ink = dynamic(0x0E1A2B, 0xEEF1F5)
+    static let secondary = dynamic(0x646C79, 0x98A2B1)
+    static let preview = dynamic(0x5B6472, 0xA9B2BF)
+    static let caption = dynamic(0x3F4A5A, 0xC2C9D3)
+    static let separator = dynamic(0xE3E6EB, 0x262C35)
+    static let pinnedSeparator = dynamic(0xDDE6FA, 0x22345A)
+    /// Blue text and icons; under white labels it is `fill`.
+    static let accent = dynamic(0x1D5BD8, 0x7AA5FF)
+    static let fill = Color(hex: 0x1D5BD8)
+    static let pinOff = dynamic(0xC9D6F3, 0x2F4470)
+    static let linked = dynamic(0x137A4B, 0x34C98A)
+    static let linkedBg = dynamic(0xE6F4EC, 0x0D2A1C)
+    static let linkedFill = dynamic(0xB9DFC9, 0x19503A)
+    static let linkedInk = dynamic(0x0F5E3A, 0x8CE0B4)
+    static let phoneInk = dynamic(0x0F4D31, 0xA5E8C6)
+    static let linkedTrack = dynamic(0xC5E4D2, 0x1A4432)
+    /// Green under white text and the white tick.
+    static let strip = Color(hex: 0x137A4B)
+    static let awayFill = dynamic(0xD5D9E0, 0x333B47)
+    static let away = dynamic(0xA65300, 0xF5A54A)
+    static let awayBg = dynamic(0xFFF1E0, 0x33210A)
+    static let awayInk = dynamic(0x7A3E00, 0xF8D2A2)
+    static let missed = dynamic(0xC4001A, 0xFF6676)
+    static let pillOff = dynamic(0x4A5260, 0xB4BCC8)
+    static let tabOff = dynamic(0x666E7C, 0x98A2B1)
+    static let tabBg = dynamic(0xF9FAFB, 0x0B0E12)
+    static let disabled = dynamic(0xB4BAC4, 0x4E5868)
+    static let chevron = dynamic(0xC4C8CF, 0x5A6372)
+    static let stat = dynamic(0xFFFFFF, 0xFFFFFF, alpha: 0.7, dark: 0.08)
+    /// The chosen part of a segmented control.
+    static let thumb = dynamic(0xFFFFFF, 0x3A414C)
     /// The call key, as in the Phone app (P2-Calls).
     static let call = Color(hex: 0x34C759)
-    static let numberTint = Color(hex: 0x8A93A3)
+    static let end = Color(hex: 0xFF3B30)
+    static let numberTint = Color(hex: 0x6B7484)
     static let camera = Color(hex: 0x1B2330)
     static let scanned = Color(hex: 0x3DDC97)
-    static let groupedBg = Color(hex: 0xF2F3F6)
-    static let tints: [Color] = [0x5E6AD2, 0xC2569B, 0x2E8C83, 0xB0702A, 0x6A7B2E].map { Color(hex: $0) }
+    static let tints: [Color] = [0x5E6AD2, 0xB84C92, 0x28807A, 0xA46724, 0x6A7B2E].map { Color(hex: $0) }
+
+    private static func dynamic(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1, dark darkAlpha: CGFloat = 1) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark, alpha: darkAlpha) : UIColor(hex: light, alpha: alpha) })
+    }
+}
+
+private extension UIColor {
+    convenience init(hex: UInt32, alpha: CGFloat) {
+        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
 }
 
 extension Color {

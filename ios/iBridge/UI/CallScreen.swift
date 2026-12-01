@@ -33,10 +33,15 @@ private struct CallStatus: View {
 /// The way back to a call whose screen is put away. Draws nothing without one.
 struct CallStrip: View {
     @Environment(Store.self) private var store
+    @Environment(\.callSpace) private var space
+    @State private var id = UUID()
 
     var body: some View {
         if let c = store.activeCall {
-            Button { store.callShown = true } label: {
+            Button {
+                Motion.shared.callSource = id
+                store.callShown = true
+            } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "phone.fill").font(.system(size: 16)).accessibilityHidden(true)
                     Text(store.callName(c)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
@@ -44,10 +49,11 @@ struct CallStrip: View {
                 }
                 .font(.app(16, .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, 16).frame(height: 44)
-                .background(Palette.linked, in: Capsule())
+                .background(Palette.strip, in: Capsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .zoomSource(id, space)
             .accessibilityHint("Opens the call screen")
         }
     }
@@ -85,7 +91,7 @@ struct CallScreen: View {
                     if keypad { tones(side, small) } else { controls(side) }
                 }
                 ZStack {
-                    key("end", "phone.down.fill", side, fill: Color(hex: 0xFF3B30)) { central?.calls.hangUp() }
+                    key("end", "phone.down.fill", side, fill: Palette.end) { central?.calls.hangUp() }
                         .disabled(failed)
                     if keypad, !failed {
                         Button { keypad = false } label: { Text("Hide").font(.app(17)).frame(minWidth: 60, minHeight: 44).contentShape(Rectangle()) }

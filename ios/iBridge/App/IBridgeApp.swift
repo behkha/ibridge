@@ -28,7 +28,7 @@ struct IBridgeApp: App {
             RootView(tab: firstTab)
                 .environment(store)
                 .environment(\.central, central)
-                .preferredColorScheme(.light)
+                .background(AppearanceKeeper())
         }
     }
 }

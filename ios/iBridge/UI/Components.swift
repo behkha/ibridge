@@ -29,57 +29,52 @@ struct LinkGlyph: View {
 struct LinkPill: View {
     @Environment(Store.self) private var store
     var onTap: () -> Void
+    @State private var play: PillPlay?
+    @State private var width: CGFloat = 0
+    @State private var frame = CGRect.zero
+    @State private var shown = false
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 8) {
-                switch store.link {
-                case .linked:
-                    LinkGlyph(linked: true, color: Palette.linked)
-                    if let p = store.syncProgress {
-                        Text(store.syncPaused ? "Paused \(Fmt.percent(p))" : "Syncing \(Fmt.percent(p))").tabularDigits()
-                    } else {
-                        Text(store.peerName).environment(\.layoutDirection, .leftToRight)
-                    }
-                case .outOfReach:
-                    LinkGlyph(linked: false, color: Palette.secondary)
-                    Text("Out of reach")
-                case .connecting:
-                    LinkGlyph(linked: false, color: Palette.secondary)
-                    Text("Connecting")
-                case .unpaired:
-                    Text("Pair")
-                }
+        Button {
+            Motion.shared.tapped(frame)
+            onTap()
+        } label: {
+            Group {
+                if let play { PillPlayView(play: play, to: store.peerName, target: width) } else { PillLabel() }
             }
-            .font(.app(14, .semibold))
-            .foregroundStyle(foreground)
-            .padding(.leading, 10).padding(.trailing, 12)
-            .frame(height: 32)
-            .background(alignment: .leading) {
-                if let p = store.syncProgress, store.link != .unpaired {
-                    ProgressFill(value: p, color: store.link == .linked ? Palette.linkedFill : Palette.awayFill)
-                }
-            }
-            .background(background)
-            .clipShape(Capsule())
+            .background { PillLabel().fixedSize().hidden().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 } }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-    }
-
-    private var foreground: Color {
-        switch store.link {
-        case .linked: Palette.linkedInk
-        case .unpaired: .white
-        default: Color(hex: 0x4A5260)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .onAppear {
+            shown = true
+            if Demo.scenario()?.name == "messages-link" {
+                play = PillPlay(from: PillLabel.words(.outOfReach(since: .now), store), width: 130, start: .now, linked: .now.addingTimeInterval(PillPlay.shortest))
+            }
+        }
+        .onDisappear { shown = false; play = nil }
+        .onChange(of: store.link) { old, new in linkChanged(old, new) }
+        .task(id: play) {
+            guard let play, let done = play.linked else { return }
+            try? await Task.sleep(for: .seconds(done.timeIntervalSinceNow + PillPlay.tail))
+            if !Task.isCancelled { self.play = nil }
         }
     }
 
-    private var background: Color {
-        switch store.link {
-        case .linked: Palette.linkedBg
-        case .unpaired: Palette.accent
-        default: Palette.field
+    /// "Dots to name": the old words drop, dots wave while the phones connect, the name springs in. Never shorter than the
+    /// reference, so a relink that is over at once still plays it whole.
+    private func linkChanged(_ old: LinkState, _ new: LinkState) {
+        guard shown, Motion.active, !Motion.calm, Motion.frozen == nil else { play = nil; return }
+        switch new {
+        case .connecting:
+            play = PillPlay(from: PillLabel.words(old, store), width: width, start: .now)
+        case .linked where old != .unpaired:
+            var p = play ?? PillPlay(from: PillLabel.words(old, store), width: width, start: .now)
+            p.linked = max(p.start.addingTimeInterval(PillPlay.shortest), Date().addingTimeInterval(0.27))
+            play = p
+        default:
+            play = nil
         }
     }
 
@@ -92,6 +87,148 @@ struct LinkPill: View {
         case .connecting: String(localized: "Connecting to \(store.peerName)")
         case .unpaired: String(localized: "Pair with your Android phone")
         }
+    }
+}
+
+/// The pill at rest.
+struct PillLabel: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        HStack(spacing: 8) {
+            switch store.link {
+            case .linked:
+                LinkGlyph(linked: true, color: Palette.linked)
+                if store.syncProgress != nil {
+                    RollText(text: Self.words(.linked, store))
+                } else {
+                    Text(store.peerName).environment(\.layoutDirection, .leftToRight)
+                }
+            case .outOfReach, .connecting:
+                LinkGlyph(linked: false, color: Palette.secondary)
+                Text(Self.words(store.link, store))
+            case .unpaired:
+                Text("Pair")
+            }
+        }
+        .font(.app(14, .semibold))
+        .foregroundStyle(foreground)
+        .padding(.leading, 10).padding(.trailing, 12)
+        .frame(height: 32)
+        .background(alignment: .leading) {
+            if let p = store.syncProgress, store.link != .unpaired {
+                ProgressFill(value: p, color: store.link == .linked ? Palette.linkedFill : Palette.awayFill)
+                    .animation(.linear(duration: 0.3), value: p)
+            }
+        }
+        .background(background)
+        .clipShape(Capsule())
+    }
+
+    static func words(_ link: LinkState, _ store: Store) -> String {
+        switch link {
+        case .linked:
+            guard let p = store.syncProgress else { return store.peerName }
+            return store.syncPaused ? String(localized: "Paused \(Fmt.percent(p))") : String(localized: "Syncing \(Fmt.percent(p))")
+        case .outOfReach: return String(localized: "Out of reach")
+        case .connecting: return String(localized: "Connecting")
+        case .unpaired: return String(localized: "Pair")
+        }
+    }
+
+    private var foreground: Color {
+        switch store.link {
+        case .linked: Palette.linkedInk
+        case .unpaired: .white
+        default: Palette.pillOff
+        }
+    }
+
+    private var background: Color {
+        switch store.link {
+        case .linked: Palette.linkedBg
+        case .unpaired: Palette.fill
+        default: Palette.field
+        }
+    }
+}
+
+struct PillPlay: Equatable {
+    var from: String
+    var width: CGFloat
+    var start: Date
+    /// When the name may spring in; nil while the phones still connect.
+    var linked: Date?
+
+    static let shortest = 2.033
+    /// After that moment: the letters wait 0.75 and come in over 0.34.
+    static let tail = 1.1
+}
+
+private struct PillPlayView: View {
+    @Environment(Store.self) private var store
+    var play: PillPlay
+    var to: String
+    var target: CGFloat
+
+    var body: some View {
+        let end = play.linked?.timeIntervalSince(play.start)
+        // Nothing repeats during a relayed call: the dots stand.
+        Clip(start: end == nil && store.inCall ? nil : play.start, length: end.map { $0 + PillPlay.tail } ?? .infinity) { t in
+            let green = end.map { t >= $0 } ?? false
+            let narrow = play.width * 0.79
+            let w = green ? narrow + (target - narrow) * Table.at(t - (end ?? 0), Table.spring, 0.267) / 100
+                : play.width + (narrow - play.width) * Table.at(t, Table.shrink, 0.333) / 100
+            ZStack {
+                if t < 0.4 { old(t) }
+                if !green { dots(t, end) } else { new(t - (end ?? 0)) }
+            }
+            .font(.app(14, .semibold))
+            .foregroundStyle(green ? Palette.linkedInk : Palette.pillOff)
+            .frame(width: max(w, 32), height: 32)
+            .background(green ? Palette.linkedBg : Palette.field)
+            .clipShape(Capsule())
+        }
+    }
+
+    private func old(_ t: Double) -> some View {
+        HStack(spacing: 8) {
+            let p = t / 0.09
+            LinkGlyph(linked: false, color: Palette.secondary).opacity(max(0, 1 - p)).offset(y: 12 * p)
+            Letters(text: play.from) { i, n in
+                let p = Table.ramp(t, Double(i + 1) * 0.14 / Double(n), Double(i + 1) * 0.14 / Double(n) + 0.09)
+                return (1 - p, 12 * p)
+            }
+        }
+    }
+
+    private func dots(_ t: Double, _ end: Double?) -> some View {
+        HStack(spacing: 6) {
+            ForEach(0..<3, id: \.self) { i in
+                let hop = end.map { Table.ramp(t, $0 - 0.263, $0) } ?? 0
+                let up: Double = hop > 0 ? (hop < 0.45 ? -6.8 * hop / 0.45 : -6.8 + 20.8 * (hop - 0.45) / 0.55) : wave(t - Double(i) * 0.1, end)
+                Circle().frame(width: 7, height: 7).offset(y: up)
+                    .opacity(hop > 0.45 ? 1 - (hop - 0.45) / 0.55 : Table.ramp(t, 0.27, 0.5))
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// One dot's way up and back, every 0.77 s from 1.0, as long as a whole one fits before the hop.
+    private func wave(_ t: Double, _ end: Double?) -> Double {
+        guard t >= 1, t.isFinite else { return 0 }
+        let n = ((t - 1) / 0.77).rounded(.down)
+        if let end, 1 + n * 0.77 + 0.67 > end - 0.26 { return 0 }
+        let s = t - 1 - n * 0.77
+        return s < 0.47 ? -9 * Table.at(s, Table.hop, 0.47) / 100 : 0
+    }
+
+    private func new(_ t: Double) -> some View {
+        HStack(spacing: 8) {
+            LinkGlyph(linked: true, color: Palette.linked).opacity(Table.ramp(t, 0.75, 0.88))
+            Letters(text: to) { i, n in (Table.ramp(t, 0.75 + Double(i + 1) * 0.21 / Double(n), 0.88 + Double(i + 1) * 0.21 / Double(n)), 0) }
+        }
+        .padding(.leading, 10).padding(.trailing, 12)
     }
 }
 
@@ -137,7 +274,8 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary).font(.system(size: 15, weight: .semibold))
-            TextField("Search", text: $text)
+            TextField("", text: $text, prompt: Text("Search").foregroundStyle(Palette.secondary))
+                .accessibilityLabel("Search")
                 .font(.app(Font.isPersian ? 16 : 17))
                 .foregroundStyle(Palette.ink)
         }
@@ -150,7 +288,7 @@ struct SearchField: View {
 /// Newest one-time code, on top of Messages.
 struct CodeCard: View {
     var code: OneTimeCode
-    @State private var copied = false
+    @State private var copied: Date?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -166,13 +304,11 @@ struct CodeCard: View {
             Button {
                 UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: code.code]],
                                               options: [.expirationDate: Date().addingTimeInterval(120)])
-                copied = true
+                if copied == nil { copied = .now }
             } label: {
-                Text(copied ? "Copied" : "Copy")
-                    .font(.app(16, .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 18).frame(height: 40)
-                    .background(Palette.accent, in: Capsule())
+                CopyLabel(copied: copied)
             }
+            .accessibilityLabel(copied == nil ? "Copy" : "Copied")
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 16).padding(.vertical, Font.isPersian ? 12 : 14)
@@ -186,6 +322,48 @@ struct CodeCard: View {
     }
 }
 
+/// Copy's letters drop, the button narrows and springs out, Copied comes in.
+private struct CopyLabel: View {
+    var copied: Date?
+    @State private var narrow: CGFloat = 0
+    @State private var wide: CGFloat = 0
+
+    var body: some View {
+        let old = String(localized: "Copy"), new = String(localized: "Copied")
+        Group {
+            if copied == nil {
+                Text(old).padding(.horizontal, 18)
+            } else {
+                Clip(start: copied, length: 1) { t in
+                    let low = narrow * 0.79
+                    ZStack {
+                        if t < 0.4 {
+                            Letters(text: old) { i, _ in
+                                let p = Table.ramp(t, Double(i) * 0.03, Double(i) * 0.03 + 0.09)
+                                return (1 - p, 14 * p)
+                            }
+                        } else {
+                            Letters(text: new) { i, n in (Table.ramp(t, 0.56 + Double(i) * 0.3 / Double(n), 0.67 + Double(i) * 0.3 / Double(n)), 0) }
+                        }
+                    }
+                    .frame(width: max(t < 0.4 ? narrow + (low - narrow) * Table.at(t, Table.shrink, 0.267) / 100
+                                          : low + (wide - low) * Table.at(t - 0.4, Table.spring, 0.267) / 100, 1))
+                }
+            }
+        }
+        .font(.app(16, .semibold)).foregroundStyle(.white).lineLimit(1)
+        .frame(height: 40)
+        .background(Palette.fill, in: Capsule())
+        .clipShape(Capsule())
+        .background { measure(old) { narrow = $0 }; measure(new) { wide = $0 } }
+    }
+
+    private func measure(_ s: String, _ set: @escaping (CGFloat) -> Void) -> some View {
+        Text(s).font(.app(16, .semibold)).padding(.horizontal, 18).fixedSize().hidden()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { set($0) }
+    }
+}
+
 /// Orange strip, shown only while the Android phone is out of reach.
 struct OutOfReachStrip: View {
     var name: String
@@ -194,7 +372,7 @@ struct OutOfReachStrip: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(Palette.away).font(.system(size: 17, weight: .semibold))
+            FallingDots(scale: 0.42)
             Text(message).font(.app(15)).foregroundStyle(Palette.awayInk).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)

@@ -7,7 +7,7 @@ struct PairingView: View {
     @Environment(Store.self) private var store
     @Environment(\.central) private var central
     @Environment(\.dismiss) private var dismiss
-    @State private var typing = Demo.scenario()?.name == "pairing-code"
+    @State private var typing = ["pairing-code", "pairing-done-code"].contains(Demo.scenario()?.name)
     @State private var code = ""
     /// Who we are linking to (the QR carries the Android phone's name), until it is linked or stops with an error.
     @State private var linking: String? = ["pairing-card", "pairing-linking"].contains(Demo.scenario()?.name) ? "Galaxy S21 Ultra" : nil
@@ -16,6 +16,8 @@ struct PairingView: View {
     /// The QR scanned last: ignored while its error shows, so the camera doesn't retry it every frame.
     @State private var lastQR: String?
     @State private var confirmUnlink = false
+    /// Linked: the code becomes a tick, then the screen closes.
+    @State private var done: Date? = Demo.scenario()?.name.hasPrefix("pairing-done") == true ? .now : nil
     private let hasCamera = AVCaptureDevice.default(for: .video) != nil && AVCaptureDevice.authorizationStatus(for: .video) != .denied
 
     private var busy: Bool { linking != nil && store.pairingError == nil }
@@ -24,8 +26,8 @@ struct PairingView: View {
         Group {
             if typing { codeEntry } else { viewfinder }
         }
-        .preferredColorScheme(typing ? .light : .dark) // light status bar over the camera
-        .onChange(of: store.link) { if store.link == .linked, store.pairingError == nil { dismiss() } }
+        .preferredColorScheme(typing ? Appearance.current.scheme : .dark) // light status bar over the camera
+        .onChange(of: store.link) { if store.link == .linked, store.pairingError == nil { finish() } }
         .unlinkDialog($confirmUnlink, store: store, pairing: true) {
             central?.unpair()
             store.pairingError = nil
@@ -39,6 +41,27 @@ struct PairingView: View {
         self.start = start
         linking = start.name ?? ""
         central?.pair(start)
+    }
+
+    private func finish() {
+        guard done == nil else { return }
+        guard Motion.active else { dismiss(); return }
+        withAnimation(.linear(duration: 0.17)) { done = .now }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { dismiss() }
+    }
+
+    /// The tick's place, under the heading: the boxes' or the reticle's own, and the words below it.
+    private func tick(_ size: CGSize, radius: CGFloat, ink: Color) -> some View {
+        Clip(start: done, length: DotTick.length) { t in
+            DotTick(t: t, size: size, radius: radius)
+                .overlay(alignment: .bottom) {
+                    Text("Linked to \(Fmt.isolate(store.peerName))").font(.app(22, .semibold)).foregroundStyle(ink)
+                        .multilineTextAlignment(.center).fixedSize()
+                        .opacity(t < 0.283 ? 0 : 1 - Table.at(t - 0.283, Table.words, 0.667) / 214)
+                        .offset(y: 46 - size.height / 2 + 48)
+                }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func cancel() { central?.cancelPairing(); store.pairingError = nil; dismiss() }
@@ -66,22 +89,31 @@ struct PairingView: View {
                 HStack {
                     Button("Cancel", action: cancel)
                         .font(.app(17)).foregroundStyle(.white).frame(height: 44)
+                        .opacity(done == nil ? 1 : 0)
                     Spacer()
                 }
                 Text("Scan the code on your Android phone")
                     .font(.app(28, .bold)).foregroundStyle(.white).multilineTextAlignment(.center)
                     .padding(.top, 24).padding(.horizontal, 8)
+                    .opacity(done == nil ? 1 : 0)
                 Spacer(minLength: 24)
-                Reticle(color: busy ? Palette.scanned : .white).frame(width: 250, height: 250)
+                Group {
+                    if done != nil {
+                        tick(CGSize(width: 250, height: 250), radius: 2, ink: .white)
+                    } else {
+                        Reticle(color: busy ? Palette.scanned : .white).frame(width: 250, height: 250)
+                    }
+                }
+                    .transition(.identity)
                     .overlay {
                         if !hasCamera { Text("Camera not available").font(.app(15)).foregroundStyle(.white.opacity(0.8)) }
                     }
                 Spacer(minLength: 24)
                 VStack(spacing: 12) {
-                    if let card = statusCard { card }
+                    if let card = statusCard { card.environment(\.colorScheme, .light) } // the same over every picture
                     if !busy { footer }
                 }
-                .opacity(store.cardOpen ? 0 : 1)
+                .opacity(store.cardOpen || done != nil ? 0 : 1)
                 .frame(minHeight: 140, alignment: .bottom) // a status card and a button: the reticle stays put without them
             }
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 24)
@@ -100,7 +132,7 @@ struct PairingView: View {
 
     private func capsule(_ title: LocalizedStringKey, filled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.app(17, .semibold)).foregroundStyle(filled ? Palette.ink : .white)
+            Text(title).font(.app(17, .semibold)).foregroundStyle(filled ? Color(hex: 0x0E1A2B) : .white)
                 .padding(.horizontal, 24).frame(height: 50)
                 .background(filled ? .white : .white.opacity(0.18), in: Capsule())
         }
@@ -125,26 +157,36 @@ struct PairingView: View {
                 Button("Scan instead", action: switchMode)
             }
             .font(.app(17)).foregroundStyle(Palette.accent).frame(height: 44)
+            .opacity(done == nil ? 1 : 0)
             VStack(spacing: 28) {
                 Text("Type the code under the QR")
                     .font(.app(28, .bold)).foregroundStyle(Palette.ink).multilineTextAlignment(.center)
-                CodeBoxes(code: $code)
+                    .opacity(done == nil ? 1 : 0)
+                Group {
+                    if done != nil {
+                        tick(CGSize(width: 318, height: 57), radius: 12, ink: Palette.ink)
+                    } else {
+                        CodeBoxes(code: $code)
+                    }
+                }
+                .transition(.identity)
                 Button {
                     guard let c = PairingStart.normalizeCode(code) else { return }
                     begin(.code(c))
                 } label: {
                     Text("Pair").font(.app(17, .semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 52).background(Palette.accent, in: Capsule())
+                        .frame(maxWidth: .infinity).frame(height: 52).background(Palette.fill, in: Capsule())
                 }
                 .buttonStyle(FilledButtonStyle())
                 .disabled(PairingStart.normalizeCode(code) == nil || busy)
-                if let card = statusCard { card }
+                .opacity(done == nil ? 1 : 0)
+                if done == nil, let card = statusCard { card }
             }
             .padding(.horizontal, 8).padding(.top, 24)
             Spacer()
         }
         .padding(.horizontal, 16).padding(.top, 6)
-        .background(Color.white)
+        .background(Palette.page)
     }
 
     // MARK: linking / error
