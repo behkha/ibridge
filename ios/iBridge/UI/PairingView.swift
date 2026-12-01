@@ -82,6 +82,7 @@ struct PairingView: View {
                     if !busy { footer }
                 }
                 .opacity(store.cardOpen ? 0 : 1)
+                .frame(minHeight: 140, alignment: .bottom) // a status card and a button: the reticle stays put without them
             }
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 24)
         }
