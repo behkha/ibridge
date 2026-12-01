@@ -22,3 +22,17 @@ WWDC24 10203, iOS 27 headers, forum 811101 / 842777 / 805770, and code: Omi (pic
 
 ## Done when (real phones)
 Unlink → the Galaxy says unlinked, gone from Settings › Accessories; scan → card → Connect → linked, texts sync; swipe away → the Galaxy's next message relaunches iBridge (bluetoothd `Resurrecting`, SpringBoard `BG-Active`); pair again without a card.
+
+## Seen on both phones (2026-12-01, iPhone 17 iOS 27.2.1, Galaxy S21 Ultra)
+- Update over the spike build: `accessories: central now`, live 2.2 s after launch (20:02).
+- Unlink (20:04 and 20:52): `unpair` → NOT_PAIRED in 3 s → Apple's question → off the list. The central then reports state 4.
+- First card, 20:05: found the Galaxy, Bluetooth pairing inside the card (numeric comparison on both phones), then `badProof`: Android's log shows two PAIR_REQUESTs on one link, the first accepted ("paired"), the second refused. By the code, coming back on screen (the card closing) looked at the services again while the first look was running, so `ready()` ran twice. Now one subscription and one handshake per link; not seen again in 8 links (2 of them pairings through the card). The same race probably is the `badPacket` after a reopen (no reopen on this build yet; a background relaunch never had it).
+- Fixed build, 20:34: card → Connect → paired 1.5 s after the card, live 0.2 s later, texts sync. Scan to linked with the Galaxy's name in its advertisement (20:53): 10 s with the user's taps.
+- The card showed the Galaxy after 22 s: deviceaccessd `no advertised name yet (sighting 1/3), deferring report`, one sighting per 10 s scan. With the name in the scan response: 0.1 s.
+- Swiped away (20:44:44): session `will be persisted`, then `Resurrecting`, `BG-Active`, live at 20:44:50.2, no `badPacket`.
+- Galaxy unlinks (20:58:10): the iPhone's message, then QR → linked without the card in 1.6 s.
+- Galaxy restarts, 3 times: back in 2–6 s. Right after installing the APK once: 30 s (connected, then nothing until the link dropped); not repeated.
+
+Not tried: a typed code through the card, the card closed or finding nothing, another phone scanned while linked, removal in Settings › Accessories, unlink out of reach, iOS 17–25, Apple's question answered with no.
+
+Logs without a long stream: `idevicesyslog archive <file.tar> --start-time <unix time>`, untar into `x.logarchive`, then `/usr/bin/log show x.logarchive --info --predicate 'subsystem == "app.ibridge"'` (15 s, does not lag the iPhone). Card: `subsystem == "com.apple.AccessorySetupUI"` and `process == "deviceaccessd"`.

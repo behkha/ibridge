@@ -201,7 +201,7 @@ final class Central: NSObject {
     private func showCard(_ start: PairingStart) {
         guard pairing == start else { // cancelled meanwhile
             store.cardOpen = false
-            if !Accessories.shared.isEmpty { startCentral() }
+            if !Accessories.shared.isEmpty || store.peer != nil { startCentral() }
             return
         }
         Accessories.shared.showCard(name: start.name ?? String(localized: "Android phone")) { [weak self] answer in
@@ -223,7 +223,7 @@ final class Central: NSObject {
             default:
                 break
             }
-            if !Accessories.shared.isEmpty { startCentral() }
+            if !Accessories.shared.isEmpty || store.peer != nil { startCentral() }
         }
     }
 
@@ -283,7 +283,7 @@ final class Central: NSObject {
     private func tidy() {
         guard forget, retired == nil, store.peer == nil, pairing == nil, !removing, UIApplication.shared.applicationState == .active else { return }
         Accessories.shared.ready { [weak self] in
-            guard let self, forget, !removing else { return }
+            guard let self, forget, retired == nil, store.peer == nil, pairing == nil, !removing, UIApplication.shared.applicationState == .active else { return }
             remove { [weak self] result in if result != .failed { self?.forget = false } }
         }
     }
@@ -433,7 +433,7 @@ final class Central: NSObject {
     /// Keeps a scan and a pending connect running while not linked. With `probe`, pings a link that looks live:
     /// a restarted Android can leave the radio link up with no session behind it.
     private func checkLink(probe: Bool = false) {
-        guard manager != nil, manager.state == .poweredOn, store.peer != nil || pairing != nil || retired != nil else { return }
+        guard manager != nil, manager.state == .poweredOn, !removing, store.peer != nil || pairing != nil || retired != nil else { return }
         if let sent = pingSentAt, Date().timeIntervalSince(sent) > 5 {
             log.notice("no pong in 5 s; dropping a dead link")
             pingSentAt = nil
@@ -457,7 +457,8 @@ final class Central: NSObject {
     }
 
     private func connectOrScan() {
-        guard manager != nil, manager.state == .poweredOn, peripheral == nil else { return }
+        // Not while Apple asks about removing the phone: a link to it would end the pairing that replaces it.
+        guard manager != nil, manager.state == .poweredOn, peripheral == nil, !removing else { return }
         if pairing == nil, store.peer == nil, retired == nil { return }
         let wanted = pairing == nil ? lastKnown : cardID
         if let id = wanted, !isIgnored(id), let p = manager.retrievePeripherals(withIdentifiers: [id]).first {
@@ -586,6 +587,7 @@ final class Central: NSObject {
                 log.notice("live")
                 retryDelay = 1
                 refusals = 0
+                lastName = store.peer?.name
                 store.link = .linked
                 store.session = UUID().uuidString
                 lastKnown = peripheral?.identifier
@@ -766,6 +768,9 @@ extension Central: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
         MainActor.assumeIsolated {
             log.notice("connected \(p.identifier.uuidString.prefix(8), privacy: .public)")
+            guard p === peripheral else { return }
+            rx = nil // a new link: nothing of an older one may stand in for its own subscription and handshake
+            handshake = nil
             p.discoverServices([Proto.service])
         }
     }
@@ -783,8 +788,12 @@ extension Central: CBCentralManagerDelegate {
 }
 
 extension Central: CBPeripheralDelegate {
+    /// False for a late answer from a link that was dropped: the same object may already be connecting again.
+    private func isCurrent(_ p: CBPeripheral) -> Bool { p === peripheral && p.state == .connected }
+
     nonisolated func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated {
+            guard isCurrent(p) else { return }
             // Bonded, iOS may reconnect before Android's iBridge service is up. Keep the link and look again:
             // didModifyServices or the watchdog retries discovery.
             guard let s = p.services?.first(where: { $0.uuid == Proto.service }) else {
@@ -801,7 +810,7 @@ extension Central: CBPeripheralDelegate {
         MainActor.assumeIsolated {
             // A second look at the services (the watchdog's, or iBridge coming back on screen) can end after the first one:
             // subscribing again would start a second handshake on this link, and Android refuses that one.
-            guard rx == nil else { return }
+            guard isCurrent(p), rx == nil else { return }
             rx = service.characteristics?.first { $0.uuid == Proto.rx }
             // Missing when discovery raced Android re-adding its service: start over rather than sit idle.
             guard rx != nil, let tx = service.characteristics?.first(where: { $0.uuid == Proto.tx }) else {
@@ -815,13 +824,14 @@ extension Central: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
+            guard isCurrent(p) else { return }
             if c.isNotifying { ready() } else { reconnect() }
         }
     }
 
     nonisolated func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            guard let chunk = c.value, let h = handshake else { return }
+            guard isCurrent(p), let chunk = c.value, let h = handshake else { return }
             do {
                 if let packet = try deframer.feed(chunk) { handle(try h.receive(packet)) }
             } catch { fail(error) }
@@ -830,6 +840,7 @@ extension Central: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ p: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
         MainActor.assumeIsolated {
+            guard isCurrent(p) else { return }
             log.notice("Android's services changed")
             if invalidatedServices.contains(where: { $0.uuid == Proto.service }) {
                 // Android's iBridge restarted under us: the old session is gone.
