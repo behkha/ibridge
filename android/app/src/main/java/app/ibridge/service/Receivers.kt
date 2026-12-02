@@ -36,7 +36,7 @@ class CallReceiver : BroadcastReceiver() {
  * over USB too; `-a app.ibridge.OPUS_CHECK` runs one Opus round trip and prints what came out. The helper itself sends
  * `-a app.ibridge.HELPER_PROOF --es n <nonce>` to prove it runs as the shell (Wire). `-a app.ibridge.AUDIO_TUNE` sets call-audio
  * buffers live for latency tests (PROTOCOL.md 6): `--ei trackFrames|upPrime|upSpare|upSettle|trace N` (helper), `--ez link true|false`
- * (connection interval), `--ei jitterStart|jitterSpare|ioMs N` (the iPhone, as `audio.tune`).
+ * (connection interval), `--ei jitterStart|jitterSpare|ioMs|vp N` (the iPhone, as `audio.tune`).
  * `-a app.ibridge.SYNC_AGAIN --el from <sms id>` makes the iPhone fetch the texts after that id again.
  * Only a sender holding DUMP (the shell, the system) can reach this receiver.
  */
@@ -59,7 +59,7 @@ class HelperCommandReceiver : BroadcastReceiver() {
         val helper = org.json.JSONObject().put("c", "tune")
         val phone = org.json.JSONObject().put("t", "audio.tune")
         for (k in listOf("trackFrames", "upPrime", "upSpare", "upSettle", "trace")) if (intent.hasExtra(k)) helper.put(k, intent.getIntExtra(k, 0))
-        for (k in listOf("jitterStart", "jitterSpare", "ioMs")) if (intent.hasExtra(k)) phone.put(k, intent.getIntExtra(k, 0))
+        for (k in listOf("jitterStart", "jitterSpare", "ioMs", "vp")) if (intent.hasExtra(k)) phone.put(k, intent.getIntExtra(k, 0))
         val relay = CallRelay.current
         val sent = mutableListOf<String>()
         if (helper.length() > 1 && app.ibridge.call.CallAudio.command(helper)) sent += "helper"

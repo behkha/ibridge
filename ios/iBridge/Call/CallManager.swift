@@ -157,7 +157,7 @@ final class CallManager: NSObject {
         case "call.state": state(m); return true
         case "call.end": end(m); return false // the store still clears a phase-1 alert and its ringing state
         case "audio.tune": // debug (PROTOCOL.md 6)
-            audio.tune(start: m["jitterStart"] as? Int, spare: m["jitterSpare"] as? Int, ioMs: m["ioMs"] as? Int)
+            audio.tune(start: m["jitterStart"] as? Int, spare: m["jitterSpare"] as? Int, ioMs: m["ioMs"] as? Int, vp: m["vp"] as? Int)
             return true
         default: return false
         }
