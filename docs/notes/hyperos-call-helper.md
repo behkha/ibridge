@@ -92,14 +92,15 @@ Callers said Behzad's voice (iPhone → Redmi → caller) was unclear and late; 
 Galaxy (adb, USB kept in: an unplug kills shell processes there) answers and records its downlink (`tools/call-audio-probe`
 `record`), the Redmi dials it; wall clocks of Mac and phones are aligned over adb to <1 ms. Signal: a 13.8 s TTS clip,
 either injected by the probe (`inject`, playing DIR/speech.pcm) or played by the Mac's speaker into a phone's mic;
-`speech.py`-style analysis aligns the far copy by cross-correlation and compares 20 ms frames (lost = 15 dB under).
+`tools/call-audio-probe/speech.py` aligns the far copy by cross-correlation and compares 20 ms frames (lost = 15 dB under).
 - **Tones are no test of clarity.** A steady 600 Hz tone came back in 40 ms bursts every ~160–200 ms: the call codec
-  takes a stationary tone for background noise and sends comfort noise (SID updates). Two calls contradicted each other
-  (one setup 23 % missing in one, all setups ~60 % in the next). Tone onsets are still fine for delay.
+  takes a stationary tone for background noise and sends comfort noise (SID updates). The same setup lost 23 % of the
+  tone in one call and 60 % in the next, and in that next call every setup lost ~60 %. Tone onsets are still fine for delay.
 - **The Redmi's injection path is not the cause.** Same clip injected: Redmi as iBridge does it (call assistant 16 kHz,
   1-frame buffer, Telephony Tx, REDIRECT) lost 5–6 % of frames, log-spectral distance 8 dB; the Galaxy's own path (Galaxy
-  injecting, Redmi recording) lost 4–5 %, 9 dB. Bigger buffers (3, 5 frames), 48 kHz stereo, 8 kHz and IN_CALL were not
-  measurably different. During a live call the in-call-music output keeps real time (50.3 writes/s, no throttling); the
+  injecting, Redmi recording) lost 4–5 %, 9 dB. A 5-frame buffer and the phone in IN_CALL instead of REDIRECT (the
+  track still asking for call redirection) were not measurably different on speech; 3 frames, 48 kHz stereo and 8 kHz
+  were only played as tones, so they say nothing about clarity. During a live call the in-call-music output keeps real time (50.3 writes/s, no throttling); the
   `throttle`/`localSR 76700` seen in idle dumps come from tracks played outside calls.
 - **HyperOS's HAL treats REDIRECT as call screening** (`AudioVoice: SetMode: call screen device switch called: 4`): the
   call's own uplink/downlink move to the RT proxy (`PAL_DEVICE_IN/OUT_PROXY`), and the plain `voice_tx` output feeds it.
@@ -137,5 +138,6 @@ either injected by the probe (`inject`, playing DIR/speech.pcm) or played by the
   rebuilds a stalled track), AgentCall (48 kHz stereo into `incall_music_uplink` on Qualcomm), gsm2sip#32 (a Redmi's
   `voice_tx` path opens AFE proxy playback that goes nowhere). None reports a quality fix for this path.
 - **What would help, outside this path:** VoLTE on the Redmi's SIM (wideband voice, a shorter network leg; the user's
-  setting, operator support unknown). The ~240 ms iBridge adds on either phone (iPhone side ~110, helper queue ~60,
-  injection 80–140) is shared code; cutting it changes the Galaxy's path too.
+  setting, operator support unknown). Of what iBridge adds (≈240 ms on the Galaxy, ≈325 on the Redmi), the stages both
+  phones share, the iPhone side (~110) and the helper's queue (~60), are common code: cutting them changes the
+  Galaxy's path too.

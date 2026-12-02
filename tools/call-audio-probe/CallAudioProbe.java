@@ -37,7 +37,7 @@ import java.util.Locale;
  * The AudioRecord/AudioTrack are built the way AudioManager's hidden
  * getCallDownlinkExtractionAudioRecord / getCallUplinkInjectionAudioTrack build them
  * (VOICE_DOWNLINK / USAGE_CALL_ASSISTANT + CALL_REDIRECT_PSTN), without a Context.
- * Far-side audio is written to /data/local/tmp/ibridge-probe on the phone only.
+ * Call and microphone audio is written to /data/local/tmp/ibridge-probe on the phone only; delete it after a test.
  */
 public final class CallAudioProbe {
     static final int RATE = 16_000;
@@ -79,9 +79,9 @@ public final class CallAudioProbe {
             case "tap": Inject.record(arg(args, 1, 600), arg(args, 2, 90), true); break;
             case "mic": Inject.mic(arg(args, 1, 30)); break;
             case "stop":
-                Runtime.getRuntime().exec(new String[] {"pkill", "-f", "app.ibridge.probe.CallAudioProbe run"}).waitFor();
+                Runtime.getRuntime().exec(new String[] {"pkill", "-f", "app.ibridge.probe.CallAudioProbe (run|listen|uplink|route|inject|record|tap|mic) "}).waitFor();
                 log("armed/running probes killed"); break;
-            default: log("usage: check | run <waitSec> <phaseSec> | listen <waitSec> <phaseSec> | restore | stop");
+            default: log("usage: check | run|listen|uplink|route <waitSec> <phaseSec> | inject <waitSec> <phaseSec> [phases] | record|tap <waitSec> <sec> | mic <sec> | restore | stop");
         }
         System.exit(0);
     }
@@ -674,17 +674,19 @@ public final class CallAudioProbe {
 
     /**
      * inject W P [phases]  phone under test, mic muted + REDIRECT as iBridge does: each phase opens its own track and plays
-     *     a 600 Hz tone, 800 ms on / 200 ms off, for P s. Each onset is logged with the wall-clock ms it was written and
+     *     a 600 Hz tone, 800 ms on / 200 ms off, for P s (16 kHz phases play DIR/speech.pcm instead when it is there). Each onset is logged with the wall-clock ms it was written and
      *     when the track says it plays; AudioFlinger's Telephony Tx threads are read before and after each phase.
      *     A call assistant 16 kHz mono, 1-frame buffer, routed to Telephony Tx (iBridge on HyperOS today)
      *     B as A with a 5-frame buffer          C as A at 48 kHz stereo (the in-call-music output's own format)
      *     D USAGE_ASSISTANT routed to Telephony Tx (not a MUSIC stream)   E as A, no preferred device (the control)
      *     F as A at 8 kHz                       G as A with a 3-frame buffer
-     *     H as A in IN_CALL, no REDIRECT        I as D at 48 kHz stereo
+     *     H as A with the phone in IN_CALL, not REDIRECT (the track keeps CALL_REDIRECT_PSTN)   I as D at 48 kHz stereo
      *     J, K as A with a 2- and 4-frame buffer
      * HyperOS's HAL takes REDIRECT for call screening: the call's uplink and downlink move to its proxy device, whose
      * playback side is the plain `voice_tx` output (D, I); A–C, F–H mix in through the in-call-music output.
-     * tap W S  the call's own uplink to DIR/uplink.pcm and DIR/upclock.txt (where this phone's sound enters the call).
+     * tap W S  the call's own uplink to DIR/uplink.pcm and DIR/upclock.txt (where this phone's sound enters the call; reads
+     *     silence while HyperOS takes REDIRECT for call screening). Delete the file after.
+     * mic S  S s of this phone's own microphone, no call: the player's and the air's delay (room sound: delete it after).
      * record W S  far phone: S s of the call's downlink to DIR/downlink.pcm, and DIR/clock.txt (frames read, frame, wall ms).
      * The far phone's file holds only what the tested phone sent: tell the other party, delete it after.
      */
@@ -725,7 +727,7 @@ public final class CallAudioProbe {
                 case 'G': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 3, true, "call assistant 16k mono, 3 frames, Telephony Tx");
                 case 'J': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 2, true, "call assistant 16k mono, 2 frames, Telephony Tx");
                 case 'K': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 4, true, "call assistant 16k mono, 4 frames, Telephony Tx");
-                case 'H': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 1, true, true, "as A in IN_CALL (no REDIRECT)");
+                case 'H': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 1, true, true, "as A in mode IN_CALL (the track still asks for call redirection)");
                 case 'I': return new Spec(p, USAGE_ASSISTANT, 48000, 2, 1, true, "assistant 48k stereo, 1 frame, Telephony Tx");
                 default: return null;
             }
@@ -820,7 +822,9 @@ public final class CallAudioProbe {
             t.play();
             while (SystemClock.elapsedRealtime() < end && !stop) {
                 boolean talk = SPEECH != null && s.rate == RATE;
-                boolean onset = talk ? n % SPEECH.length < frame : n % s.rate == 0;
+                // samples into this block where the clip (or a tone burst) starts; the block holds it when < frame
+                long at = talk ? (SPEECH.length - n % SPEECH.length) % SPEECH.length : (s.rate - n % s.rate) % s.rate;
+                boolean onset = at < frame;
                 for (int i = 0; i < frame; i++, n++) {
                     boolean on = n % s.rate < s.rate * 8L / 10;
                     short v = talk ? SPEECH[(int) (n % SPEECH.length)] : on ? (short) (8000 * Math.sin(2 * Math.PI * TONE * n / s.rate)) : 0;
@@ -828,9 +832,9 @@ public final class CallAudioProbe {
                 }
                 double now = wall();
                 if (onset) {
-                    double ahead = -1;
+                    double into = at * 1000.0 / s.rate, ahead = Double.NaN;
                     if (t.getTimestamp(ts)) ahead = (written - ts.framePosition) * 1000.0 / s.rate - (System.nanoTime() - ts.nanoTime) / 1e6;
-                    log("  onset %c wrote %.1f plays %.1f", s.name, now, ahead < 0 ? -1 : now + ahead);
+                    log("  onset %c wrote %.1f plays %.1f", s.name, now + into, Double.isNaN(ahead) ? -1 : now + into + Math.max(ahead, 0));
                 }
                 int w = t.write(buf, 0, buf.length);
                 double took = wall() - now;
