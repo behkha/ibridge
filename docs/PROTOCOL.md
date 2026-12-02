@@ -251,7 +251,7 @@ A call is **relayed** when the iPhone answers it (`call.answer`) or places it (`
 |---|---|---|
 | `ready` | A's audio helper runs and the phone allows call-audio interception | rings with CallKit, offers dialing |
 | `setup` | Wireless debugging was never paired with iBridge | phase-1 notification only |
-| `off` | the helper is not running and A cannot start it now (no Wi-Fi, Wireless debugging refused, Auto Blocker) | phase-1 notification only |
+| `off` | the helper is not running and A cannot start it now (no Wi-Fi, Wireless debugging refused, Auto Blocker, HyperOS switches off) | phase-1 notification only |
 | `unsupported` | the phone refuses call-audio interception (`isPstnCallAudioInterceptable` false) | phase-1 notification only |
 
 A missing `audio` means `setup`. A sends a new `status` as soon as `audio` changes.

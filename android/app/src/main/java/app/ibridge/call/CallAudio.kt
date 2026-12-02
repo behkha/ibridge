@@ -22,7 +22,7 @@ import javax.net.ssl.SSLException
 enum class AudioState(val wire: String) { SETUP("setup"), READY("ready"), OFF("off"), UNSUPPORTED("unsupported") }
 
 /** Why calls stay on this phone, for the home screen's warning rows. */
-enum class AudioBlock { NONE, NEEDS_WIFI, AUTO_BLOCKER, UNSUPPORTED }
+enum class AudioBlock { NONE, NEEDS_WIFI, AUTO_BLOCKER, HYPEROS, UNSUPPORTED }
 
 enum class PairStep { IDLE, WAITING, TRYING, WRONG, DONE }
 
@@ -34,6 +34,11 @@ data class AudioUi(
     val developerOptions: Boolean = false,
     val wireless: Boolean = false,
     val pairingScreen: Boolean = false,
+    /** HyperOS steps (design/mockups/P2-HyperOS.html). */
+    val autostart: Boolean? = null,
+    /** iBridge may switch Wireless debugging itself (the helper granted WRITE_SECURE_SETTINGS). */
+    val canSwitch: Boolean = false,
+    val restarted: Boolean = false,
 )
 
 /**
@@ -81,6 +86,7 @@ object CallAudio {
         if (::ctx.isInitialized) return
         ctx = context.applicationContext
         adb = Adb(ctx)
+        if (adb.hyperOs) worker.execute { Log.i(TAG, "audio: HyperOS; autostart ${adb.autostart}, can switch Wireless debugging ${adb.canSwitch}") }
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         cm.registerNetworkCallback(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
@@ -96,6 +102,9 @@ object CallAudio {
 
     /** Service start, boot, or anything that may have let the helper start now. */
     fun kick(reason: String) = worker.execute { ensure(reason) }
+
+    /** The home warnings again: a switch the user changed in Settings (HyperOS Autostart) moves no call-audio state. */
+    fun refresh() = worker.execute { publish() }
 
     fun command(c: JSONObject): Boolean = helper?.takeIf { hello != null }?.command(c) == true
 
@@ -145,7 +154,14 @@ object CallAudio {
         if (!adb.paired) setPair(PairStep.WAITING)
         stopPairingWatch = adb.watchPairing { on -> _ui.update { it.copy(pairingScreen = on) } }
         watching = watch.scheduleWithFixedDelay({
-            _ui.update { it.copy(developerOptions = adb.developerOptionsOn, wireless = adb.wirelessOn) }
+            val was = _ui.value
+            _ui.update {
+                it.copy(developerOptions = adb.developerOptionsOn, wireless = adb.wirelessOn, autostart = adb.autostart, canSwitch = adb.canSwitch,
+                    restarted = adb.hyperOs && adb.restartedSinceAsked())
+            }
+            if (_ui.value.autostart != was.autostart || _ui.value.canSwitch != was.canSwitch) refresh()
+            // Turned on by hand (iBridge may not switch it): start the helper now, not at the next retry (up to 10 min).
+            if (_ui.value.wireless && !was.wireless && adb.paired) kick("Wireless debugging on")
         }, 0, 1, TimeUnit.SECONDS)
     }
 
@@ -356,17 +372,21 @@ object CallAudio {
             !adb.paired -> AudioState.SETUP
             else -> AudioState.OFF
         }
-        val block = when (state) {
-            AudioState.UNSUPPORTED -> AudioBlock.UNSUPPORTED
-            AudioState.OFF -> when {
-                adb.autoBlocker == true || (refused && wifi) -> AudioBlock.AUTO_BLOCKER
-                !wifi -> AudioBlock.NEEDS_WIFI
-                else -> AudioBlock.NONE // starting, or a start that failed for a passing reason: the next trigger retries
-            }
-            else -> AudioBlock.NONE
+        val canSwitch = adb.canSwitch
+        val autostart = adb.autostart
+        val block = when {
+            state == AudioState.UNSUPPORTED -> AudioBlock.UNSUPPORTED
+            state == AudioState.SETUP -> AudioBlock.NONE
+            state == AudioState.OFF && !wifi -> AudioBlock.NEEDS_WIFI
+            // Calls may work now, but after the next restart iBridge could not start the helper again.
+            adb.hyperOs && (!canSwitch || autostart == false) -> AudioBlock.HYPEROS
+            state == AudioState.READY -> AudioBlock.NONE
+            adb.autoBlocker == true || (refused && wifi) -> AudioBlock.AUTO_BLOCKER
+            !wifi -> AudioBlock.NEEDS_WIFI
+            else -> AudioBlock.NONE // starting, or a start that failed for a passing reason: the next trigger retries
         }
         val before = _ui.value.state
-        _ui.update { it.copy(state = state, block = block) }
+        _ui.update { it.copy(state = state, block = block, canSwitch = canSwitch, autostart = autostart) }
         if (state != before) {
             Log.i(TAG, "audio: ${before.wire} → ${state.wire}")
             listener?.onAudioState(state)

@@ -2,6 +2,8 @@ package app.ibridge.call.helper
 
 import android.content.ComponentName
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
@@ -314,7 +316,7 @@ object CallHelper {
         /** Bumped by every start: loops of an earlier relay see it and quit, even after a quick stop and start. */
         @Volatile private var gen = 0
         private var record: AudioRecord? = null
-        private var track: AudioTrack? = null
+        @Volatile private var track: AudioTrack? = null
         private var loops: List<Thread> = emptyList()
         private var micWas: Boolean? = null
         private var modeTaken = false
@@ -330,6 +332,8 @@ object CallHelper {
         private val upDepth = Spread(); private val trackMs = Spread()
         private val downLevel = Level(); private val upLevel = Level()
         private var underrunsBefore = 0
+        /** [checkRoute] looked at this relay's uplink once. */
+        private var routeChecked = false
 
         /** Debug: new uplink buffer sizes, applied at once (`{"c":"tune","trackFrames":n,"upPrime":n,"upSpare":n}`). */
         @Synchronized fun tune(c: JSONObject) {
@@ -380,6 +384,7 @@ object CallHelper {
             if (r == null || t == null) { r?.release(); t?.release(); restore(); event(JSONObject().put("e", "relay").put("on", false).put("err", "open failed")); return }
             record = r; track = t
             underrunsBefore = 0
+            routeChecked = false
             downLevel.take(); upLevel.take()
             synchronized(upQueue) { upQueue.clear() }
             running = true
@@ -387,7 +392,7 @@ object CallHelper {
             loops = listOf(Thread({ downLoop(r, g) }, "ibridge-down"), Thread({ upLoop(t, g) }, "ibridge-up"))
             loops.forEach { it.start() }
             Thread({ statsLoop(g) }, "ibridge-stats").apply { isDaemon = true; start() }
-            log("relay on (opened in ${SystemClock.elapsedRealtime() - t0} ms; mic was muted=$micWas, voice volume was $volWas)")
+            log("relay on (opened in ${SystemClock.elapsedRealtime() - t0} ms; mic was muted=$micWas, voice volume was $volWas, uplink to Telephony Tx: $explicitTx)")
             event(JSONObject().put("e", "relay").put("on", true).put("micWas", micWas == true).put("volWas", volWas))
         }
 
@@ -412,8 +417,9 @@ object CallHelper {
         }
 
         /** A loop of relay [g] broke: the Galaxy gets its call back. Ignored once that relay is over. */
-        @Synchronized private fun fail(g: Int, what: String) {
+        @Synchronized private fun fail(g: Int, what: String, from: AudioTrack? = null) {
             if (g != gen || !running) return
+            if (from != null && from !== track) return // an uplink track that checkRoute already replaced
             log("error: $what")
             stop(what, err = what)
         }
@@ -424,6 +430,29 @@ object CallHelper {
             if (!isTrue(invoke(audio, "isMicrophoneMuted"))) { log("mic was unmuted; muting again"); setMicMute(true) }
             val mode = invoke(audio, "getMode") as? Int
             if (mode != null && mode != MODE_CALL_REDIRECT) { log("mode is $mode; taking REDIRECT again"); setMode(MODE_CALL_REDIRECT) }
+        }
+
+        /**
+         * The uplink not on the call (Telephony Tx) a second after it started: this phone routes the call-assistant track
+         * like media, to its earpiece or speaker (Redmi Note 13, HyperOS 2: the caller heard nothing, the Redmi played the
+         * iPhone's voice; docs/notes/hyperos-call-helper.md). The track is opened again routed to Telephony Tx explicitly,
+         * which gets Android's in-call-music output into the call, and is opened that way for the rest of this helper's life.
+         */
+        @Synchronized private fun checkRoute(g: Int) {
+            if (!live(g) || explicitTx || routeChecked) return
+            val old = track ?: return
+            val type = old.routedDevice?.type ?: return
+            routeChecked = true
+            if (type == AudioDeviceInfo.TYPE_TELEPHONY || telephonyTx() == null) return
+            explicitTx = true
+            val t = try { uplinkTrack() } catch (e: Throwable) { fail(g, "track: ${cause(e)}"); return }
+            track = t
+            runCatching { old.pause() }
+            loops.filter { it.name == "ibridge-up" }.forEach { it.join(500) }
+            runCatching { old.flush() }; old.release()
+            underrunsBefore = 0
+            loops = loops.filter { it.name != "ibridge-up" } + Thread({ upLoop(t, g) }, "ibridge-up").also { it.start() }
+            log("uplink was on device $type, not the call; opened again routed to Telephony Tx (device ${t.routedDevice?.type})")
         }
 
         private fun restore() {
@@ -502,7 +531,7 @@ object CallHelper {
             try {
                 log("uplink track: ${t.setBufferSizeInFrames(trackFrames)} of ${t.bufferCapacityInFrames} frames, latency ${trackLatency(t)} ms")
                 if (live(g)) t.play()
-                while (live(g)) {
+                while (live(g) && track === t) {
                     val frame = synchronized(upQueue) {
                         val size = upQueue.size
                         if (size == 0) { if (primed) holdOff = 500; primed = false; excess = 0 } else if (size >= upPrime) primed = true
@@ -523,14 +552,14 @@ object CallHelper {
                     mixDtmf(pcm)
                     upLevel.add(pcm)
                     val w = t.write(pcm, 0, Wire.FRAME)
-                    if (w < 0) { if (live(g)) fail(g, "uplink write $w"); return }
+                    if (w < 0) { if (live(g) && track === t) fail(g, "uplink write $w", t); return }
                     written += w
                     // Sound written but not yet played out at the call: the track's whole buffer, HAL included.
                     val played = if (t.getTimestamp(ts)) ts.framePosition + (System.nanoTime() - ts.nanoTime) * Wire.RATE / 1_000_000_000L
                         else t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
                     trackMs.add(((written - played) * 1000 / Wire.RATE).toInt())
                 }
-            } catch (e: Throwable) { if (live(g)) fail(g, "uplink: ${cause(e)}") }
+            } catch (e: Throwable) { if (live(g) && track === t) fail(g, "uplink: ${cause(e)}", t) }
         }
 
         private fun mixDtmf(pcm: ShortArray) = synchronized(upQueue) {
@@ -548,12 +577,13 @@ object CallHelper {
             while (live(g)) {
                 SystemClock.sleep(1000)
                 if (!live(g)) return
+                checkRoute(g)
                 enforce()
                 val d = down.getAndSet(0); val u = up.getAndSet(0); val s = silent.getAndSet(0); val x = upDropped.getAndSet(0)
                 val q = upDepth.take(); val tm = trackMs.take()
                 val dl = downLevel.take(); val ul = upLevel.take()
                 val runs = (track?.underrunCount ?: 0).let { total -> (total - underrunsBefore).also { underrunsBefore = total } }
-                Log.i(TAG, "helper: relay down=$d up=$u silent=$s upDropped=$x upQueue=$q trackMs=$tm underruns=$runs level down $dl up $ul")
+                Log.i(TAG, "helper: relay route ${track?.routedDevice?.type} down=$d up=$u silent=$s upDropped=$x upQueue=$q trackMs=$tm underruns=$runs level down $dl up $ul")
                 event(JSONObject().put("e", "stats").put("down", d).put("up", u).put("silent", s).put("upDropped", x).put("upQueue", q)
                     .put("track", tm).put("underruns", runs))
             }
@@ -610,6 +640,15 @@ object CallHelper {
         return r
     }
 
+    /** Set once this phone's call-assistant track turned out not to reach the call by itself ([Relay.checkRoute]). */
+    @Volatile private var explicitTx = false
+
+    /** The Telephony Tx output (the call's uplink), as AudioManager lists it without a Context. */
+    private fun telephonyTx(): AudioDeviceInfo? = runCatching {
+        (AudioManager::class.java.getMethod("getDevicesStatic", Int::class.javaPrimitiveType).invoke(null, AudioManager.GET_DEVICES_OUTPUTS) as Array<*>)
+            .filterIsInstance<AudioDeviceInfo>().firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
+    }.getOrNull()
+
     private fun uplinkTrack(): AudioTrack {
         val a = AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         AudioAttributes.Builder::class.java.getMethod("setSystemUsage", Int::class.javaPrimitiveType).invoke(a, USAGE_CALL_ASSISTANT)
@@ -618,6 +657,7 @@ object CallHelper {
         AudioTrack.Builder::class.java.getMethod("setCallRedirectionMode", Int::class.javaPrimitiveType).invoke(b, CALL_REDIRECT_PSTN)
         val t = b.build()
         if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); throw IllegalStateException("track not initialized") }
+        if (explicitTx) telephonyTx()?.let { t.setPreferredDevice(it) }
         return t
     }
 
@@ -641,7 +681,7 @@ object CallHelper {
         try {
             val p = ProcessBuilder("pm", "grant", Wire.PACKAGE, "android.permission.WRITE_SECURE_SETTINGS").redirectErrorStream(true).start()
             val out = p.inputStream.bufferedReader().readText().trim()
-            log("WRITE_SECURE_SETTINGS granted (exit ${p.waitFor()}${if (out.isNotEmpty()) ", $out" else ""})")
+            p.waitFor().let { code -> log(if (code == 0) "WRITE_SECURE_SETTINGS granted" else "WRITE_SECURE_SETTINGS not granted (exit $code): ${out.lineSequence().take(2).joinToString(" ")}") }
         } catch (e: Exception) { log("pm grant: ${e.message}") }
     }
 
