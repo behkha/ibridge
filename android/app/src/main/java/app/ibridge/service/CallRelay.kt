@@ -262,7 +262,8 @@ class CallRelay(
                 Log.i(TAG, "relay ${c.id}: sent ${r?.sent?.getAndSet(0)} received ${r?.received?.getAndSet(0)} " +
                     "dropped ${gatt.audioDropped - droppedBefore} late ${r?.late?.getAndSet(0)} link queue ${gatt.audioQueued} " +
                     "interval ${gatt.intervalMs} | lag encode ${r?.encodeLag?.take()} queue ${gatt.audioWait.take()} sent ${gatt.audioSent.take()} " +
-                    "decode ${r?.decodeLag?.take()} | helper down ${e.optInt("down")} up ${e.optInt("up")} silent ${e.optInt("silent")} " +
+                    "decode ${r?.decodeLag?.take()} | up gap link ${r?.linkGap?.take()} decoded ${r?.decodedGap?.take()} decoder holds ${r?.decoderHolds?.get()} " +
+                    "helper ${e.optString("upGap")} wait ${e.optString("upWait")} | helper down ${e.optInt("down")} up ${e.optInt("up")} silent ${e.optInt("silent")} " +
                     "upQueue ${e.optString("upQueue")} upDropped ${e.optInt("upDropped")} track ${e.optString("track")} underruns ${e.optInt("underruns")}")
                 droppedBefore = gatt.audioDropped
             }

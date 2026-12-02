@@ -141,3 +141,58 @@ either injected by the probe (`inject`, playing DIR/speech.pcm) or played by the
   setting, operator support unknown). Of what iBridge adds (≈240 ms on the Galaxy, ≈325 on the Redmi), the stages both
   phones share, the iPhone side (~110) and the helper's queue (~60), are common code: cutting them changes the
   Galaxy's path too.
+
+## 6. Where the iPhone → caller delay sits, and what could be cut (2026-12-02, both phones)
+**Result: nothing was cut in steady state.** The stages both phones share are measured per stage; the two on Android
+(queue, track) have no slack that costs nothing, and the largest unexplained part lies on the iPhone's side of the link.
+
+Method: the Mac plays an 11.3 s TTS clip at an exact time (`tools/call-audio-probe/macplay.swift`) into the iPhone's mic;
+the helper logs when each uplink frame arrives and its four 5 ms levels (`AUDIO_TUNE --ei trace <s>`: levels, no sound),
+and `trace.py` matches the clip's levels against them: mouth → helper per frame, to a few ms. The far phone records as in
+§5 (`speech.py`). New once-a-second fields: helper `upGap` (ms between arrivals) and `upWait` (ms each frame waited in
+the queue), app `up gap link … decoded …` and `decoder holds`. Six calls answered on the iPhone (four with the Galaxy
+hosting, two with the Redmi), three phone-to-phone probe calls.
+
+| Stage (medians) | Galaxy hosts | Redmi hosts |
+| --- | --- | --- |
+| mouth → helper, to a frame's first sample (≤10 ms of it is the Mac's speaker) | 134–142 | 139–146 |
+| helper queue (`upWait`) | 40–55 calm, 75–100 for 10 s after a gap | 45–65 |
+| track | 72 | 73 |
+| after the track: HAL mixing, network, far phone (what is left of the total) | ≈ 345 | ≈ 370 |
+| **mouth → far ear** | **≈ 570–620** | **≈ 630–670** |
+
+- **Mouth → helper is the same on both hosts, and half of it is not located.** What the logs and the design account
+  for: one 20 ms frame, Opus look-ahead ~6.5 (assumed: libopus's figure, Apple's encoder not measured), I/O buffer and
+  mic ring ~7, Bluetooth ~15 (7.5 average wait for a 15 ms connection event plus late events; the iPhone's write to
+  Android's callback is not timed), Android's stack and decode ~7: ≈ 58 ms. `encoder holds 0`, `decoder holds 0`,
+  `lag send 0/0`. The other ≈ 70 ms is a remainder somewhere between the iPhone's microphone and Android's link
+  callback; the iPhone's voice-processing input is the suspect, unproven. Ruled out: Mic Mode. iOS picks Voice
+  Isolation for iBridge by itself (`ideal mic mode is Voice_Isolation`); switching to Standard mid-call moved the
+  median from 142 to 138 ms.
+- **The helper's queue is as short as the link allows.** Frames arrive 11 ms late at the median, 21 at the 90th
+  percentile, 48 at the 99th (gaps of 45 ms about once a second, when a connection event is missed; `lag send` is 0,
+  so they come from the radio, not from either app). The traced arrivals of a calm call and a stormy one were replayed
+  through other policies (shorter hold, a hold that covers only 1–3 extra frames, a queue that counts ms instead of
+  frames, 1–20 ms margins): every one that waits less plays more silent frames, about in proportion (calm: 46 ms and 7
+  silent frames today, 42 and 8 with a 1 s hold; stormy: 75 and 118 against 55 and 145). Left as it is.
+- **A call's start: a trade, built but off (`upSettle` 0).** A call begins with a burst and often a gap right after it;
+  that gap arms the 10 s hold with the burst still queued. With `AUDIO_TUNE --ei upSettle 250`, a dry queue in the
+  uplink's first 5 s arms no hold (counted again when the track is opened again or a new helper resumes the relay).
+  Seen on calls, `upWait` avg per second: Galaxy without it 122, 133, 63, then 72 until second 15; with it 66, 81,
+  then 46, and in a call with a 300 ms gap at second 4 back to 35 by second 7. Redmi without it 119 for 11 s, with it
+  121, 76, then 48. Calls without an early gap are the same either way (one Galaxy call without it sat at 40 ms from
+  second 3). Replaying the six calls' arrivals both ways: in the two with an early gap the first 15 s wait 12–18 ms
+  less on average and hold 1–1.5 more silent frames; the other four do not change. No far-ear figure stands behind
+  it: the far clock was missing on two of the Galaxy's calls, and the Redmi pair (690 against 651 ms) aligned too
+  poorly to trust (correlation under 0.2) and differed in the track being opened again.
+- **The track cannot go lower.** Both phones refuse a low-latency track on the in-call-music output (`performance mode
+  0` for 48 kHz mono, probe phases L–O); a 10 ms buffer starves it on both (50 underruns/s, as half a frame did in
+  November). 72–74 ms stays.
+- **MediaCodec's Opus costs ~5 ms per frame each way** (decode 4–6 ms average, 9–18 max; `OPUS_CHECK`: 980 ms for 50
+  frames through both codecs). An in-process decoder would save about that. Not done: a new dependency for 5 ms.
+- **What could still be cut is on the iPhone and needs an iPhone build:** 10 ms frames (−10 ms, a protocol change), the
+  5 ms capture timer (−2.5), and one measured call with a voice-processing bypass switch to place the ≈ 70 ms (it
+  could not ship that way: no echo cancelling).
+- Rig notes: the Redmi does not answer over adb (the Galaxy does: `input keyevent KEYCODE_CALL`); its downlink record
+  sometimes gives no timestamps (clock.txt then holds read-return times, and record.log says so); the network leg
+  moves in 20 ms steps between plays, so compare helper-side ms, and use the far ear for the total and for lost frames.

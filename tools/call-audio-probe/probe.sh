@@ -19,7 +19,7 @@ if [ "$1" = pull ]; then
   $A pull /data/local/tmp/ibridge-probe/downlink.pcm "$D/"; exit $?
 fi
 
-rm -rf build && mkdir -p build/classes
+rm -rf build/classes build/classes.dex && mkdir -p build/classes
 "$JAVA_HOME/bin/javac" -nowarn -source 11 -target 11 -cp "$JAR" -d build/classes CallAudioProbe.java 2>&1 | grep -v -E 'bootstrap|options|^[0-9]+ warning' || true
 "$D8" --lib "$JAR" --min-api 33 --output build build/classes/app/ibridge/probe/*.class
 $A push -q build/classes.dex /data/local/tmp/ibridge-probe.dex

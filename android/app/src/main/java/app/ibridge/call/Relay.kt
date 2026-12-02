@@ -27,6 +27,12 @@ class Relay(private val stream: Int, startSeq: Int = 0, private val send: (plain
     /** PCM from the helper until its `AUDIO` is queued for the link; `AUDIO` from the link until its PCM went to the helper. */
     val encodeLag = Lag()
     val decodeLag = Lag()
+    /** Between two `AUDIO` frames arriving from the link, and between two PCM frames leaving the decoder (avg/max ms). */
+    val linkGap = Lag()
+    val decodedGap = Lag()
+    /** Packets given to the decoder minus frames it returned: above 0 for long means it holds sound back. */
+    val decoderHolds = AtomicInteger()
+    @Volatile private var lastUplink = 0L
 
     private val encoder = Thread({ encodeLoop() }, "ibridge-opus-enc")
     private val decoder = Thread({ decodeLoop() }, "ibridge-opus-dec")
@@ -47,7 +53,10 @@ class Relay(private val stream: Int, startSeq: Int = 0, private val send: (plain
     /** One `AUDIO` frame of this call's stream from the iPhone: the Opus part. */
     fun onUplink(opus: ByteArray) {
         received.incrementAndGet()
-        up.offer(Timed(System.nanoTime(), opus))
+        val now = System.nanoTime()
+        if (lastUplink != 0L) linkGap.add(lastUplink)
+        lastUplink = now
+        up.offer(Timed(now, opus))
         while (up.size > QUEUE) { up.poll(); late.incrementAndGet() }
     }
 
@@ -75,11 +84,17 @@ class Relay(private val stream: Int, startSeq: Int = 0, private val send: (plain
     private fun decodeLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val dec = try { OpusDecoder() } catch (e: Exception) { Log.e(TAG, "relay: no Opus decoder", e); return }
+        var lastDecoded = 0L
         try {
             while (running) {
                 val opus = up.poll(200, TimeUnit.MILLISECONDS) ?: continue
                 val pcm = dec.decode(opus.data)
-                pcm.forEach { CallAudio.uplink(it) }
+                decoderHolds.addAndGet(1 - pcm.size)
+                pcm.forEach {
+                    CallAudio.uplink(it)
+                    if (lastDecoded != 0L) decodedGap.add(lastDecoded)
+                    lastDecoded = System.nanoTime()
+                }
                 if (pcm.isNotEmpty()) decodeLag.add(opus.at)
             }
         } catch (_: InterruptedException) {

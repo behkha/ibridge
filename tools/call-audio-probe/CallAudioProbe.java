@@ -101,10 +101,10 @@ public final class CallAudioProbe {
         try {
             AudioTrack t = uplinkTrack();
             log("uplink track outside a call: state=%d", t.getState());
-            t.play();
-            t.write(new short[FRAME], 0, FRAME);
-            log("  routed %s", dev(t.getRoutedDevice()));
-            t.stop(); t.release();
+            // Opened, never played: outside a call nothing drains the call's output, so a played frame stays active there
+            // after this process is gone and the phone's audio retries its failing write ~80 times a second (Galaxy,
+            // 2026-12-02: `teletx_out-proxy_write_playback_buffer: failed` until the next call drained it).
+            t.release();
         } catch (Throwable t) { log("uplink track outside a call refused: %s", cause(t)); }
     }
 
@@ -674,7 +674,8 @@ public final class CallAudioProbe {
 
     /**
      * inject W P [phases]  phone under test, mic muted + REDIRECT as iBridge does: each phase opens its own track and plays
-     *     a 600 Hz tone, 800 ms on / 200 ms off, for P s (16 kHz phases play DIR/speech.pcm instead when it is there). Each onset is logged with the wall-clock ms it was written and
+     *     a 600 Hz tone, 800 ms on / 200 ms off, for P s (16 and 48 kHz phases play DIR/speech.pcm instead when it is there;
+     *     48 kHz ones, C and I among them, only since 2026-12-02). Each onset is logged with the wall-clock ms it was written and
      *     when the track says it plays; AudioFlinger's Telephony Tx threads are read before and after each phase.
      *     A call assistant 16 kHz mono, 1-frame buffer, routed to Telephony Tx (iBridge on HyperOS today)
      *     B as A with a 5-frame buffer          C as A at 48 kHz stereo (the in-call-music output's own format)
@@ -682,6 +683,8 @@ public final class CallAudioProbe {
      *     F as A at 8 kHz                       G as A with a 3-frame buffer
      *     H as A with the phone in IN_CALL, not REDIRECT (the track keeps CALL_REDIRECT_PSTN)   I as D at 48 kHz stereo
      *     J, K as A with a 2- and 4-frame buffer
+     *     L, M as A at 48 kHz mono asking for a low-latency (fast mixer) track, 20 and 10 ms buffer; N as L, a normal
+     *     track; O as A asking for low latency. Both phones refuse it (`performance mode 0`), and 10 ms starves (2026-12-02).
      * HyperOS's HAL takes REDIRECT for call screening: the call's uplink and downlink move to its proxy device, whose
      * playback side is the plain `voice_tx` output (D, I); A–C, F–H mix in through the in-call-music output.
      * tap W S  the call's own uplink to DIR/uplink.pcm and DIR/upclock.txt (where this phone's sound enters the call; reads
@@ -712,8 +715,11 @@ public final class CallAudioProbe {
 
         static final class Spec {
             final char name; final int usage, rate, channels, frames20; final boolean tx, inCall; final String what;
+            /** Ask for a low-latency (fast mixer) track, with a buffer of this many ms; 0: a normal track of frames20 frames. */
+            int fastMs;
             Spec(char n, int u, int r, int c, int f, boolean t, String w) { this(n, u, r, c, f, t, false, w); }
             Spec(char n, int u, int r, int c, int f, boolean t, boolean i, String w) { name = n; usage = u; rate = r; channels = c; frames20 = f; tx = t; inCall = i; what = w; }
+            Spec fast(int ms) { fastMs = ms; return this; }
         }
 
         static Spec spec(char p) {
@@ -729,6 +735,10 @@ public final class CallAudioProbe {
                 case 'K': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 4, true, "call assistant 16k mono, 4 frames, Telephony Tx");
                 case 'H': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 1, true, true, "as A in mode IN_CALL (the track still asks for call redirection)");
                 case 'I': return new Spec(p, USAGE_ASSISTANT, 48000, 2, 1, true, "assistant 48k stereo, 1 frame, Telephony Tx");
+                case 'L': return new Spec(p, USAGE_CALL_ASSISTANT, 48000, 1, 1, true, "call assistant 48k mono, low latency, 20 ms, Telephony Tx").fast(20);
+                case 'M': return new Spec(p, USAGE_CALL_ASSISTANT, 48000, 1, 1, true, "call assistant 48k mono, low latency, 10 ms, Telephony Tx").fast(10);
+                case 'N': return new Spec(p, USAGE_CALL_ASSISTANT, 48000, 1, 1, true, "call assistant 48k mono, 1 frame, Telephony Tx");
+                case 'O': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 1, true, "call assistant 16k mono, low latency asked, 20 ms, Telephony Tx").fast(20);
                 default: return null;
             }
         }
@@ -749,11 +759,13 @@ public final class CallAudioProbe {
                     .setChannelMask(s.channels == 2 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO).build();
             AudioTrack.Builder b = new AudioTrack.Builder().setAudioAttributes(a.build()).setAudioFormat(f)
                     .setBufferSizeInBytes(s.rate / 50 * 2 * s.channels * 8).setTransferMode(AudioTrack.MODE_STREAM);
+            if (s.fastMs > 0) b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
             if (redirect) AudioTrack.Builder.class.getMethod("setCallRedirectionMode", int.class).invoke(b, CALL_REDIRECT_PSTN);
             AudioTrack t = b.build();
             if (t.getState() != AudioTrack.STATE_INITIALIZED) { t.release(); throw new IllegalStateException("track not initialized"); }
             if (s.tx && tx != null) log("  preferred Telephony Tx: %s", t.setPreferredDevice(tx));
-            log("  buffer %d of %d frames, hidden latency %s", t.setBufferSizeInFrames(s.rate / 50 * s.frames20), t.getBufferCapacityInFrames(), hiddenLatency(t));
+            log("  buffer %d of %d frames, hidden latency %s, performance mode %d", t.setBufferSizeInFrames(s.fastMs > 0 ? s.rate / 1000 * s.fastMs : s.rate / 50 * s.frames20),
+                    t.getBufferCapacityInFrames(), hiddenLatency(t), t.getPerformanceMode());
             return t;
         }
 
@@ -821,13 +833,19 @@ public final class CallAudioProbe {
             int aN = 0;
             t.play();
             while (SystemClock.elapsedRealtime() < end && !stop) {
-                boolean talk = SPEECH != null && s.rate == RATE;
+                int up = s.rate / RATE; // 48 kHz tracks play the clip too, each sample three times over a straight line
+                boolean talk = SPEECH != null && up >= 1 && s.rate % RATE == 0;
+                long clip = talk ? (long) SPEECH.length * up : s.rate;
                 // samples into this block where the clip (or a tone burst) starts; the block holds it when < frame
-                long at = talk ? (SPEECH.length - n % SPEECH.length) % SPEECH.length : (s.rate - n % s.rate) % s.rate;
+                long at = (clip - n % clip) % clip;
                 boolean onset = at < frame;
                 for (int i = 0; i < frame; i++, n++) {
                     boolean on = n % s.rate < s.rate * 8L / 10;
-                    short v = talk ? SPEECH[(int) (n % SPEECH.length)] : on ? (short) (8000 * Math.sin(2 * Math.PI * TONE * n / s.rate)) : 0;
+                    short v;
+                    if (talk) {
+                        int j = (int) (n % clip), a = SPEECH[j / up], z = SPEECH[(j / up + 1) % SPEECH.length];
+                        v = (short) (a + (z - a) * (j % up) / up);
+                    } else v = on ? (short) (8000 * Math.sin(2 * Math.PI * TONE * n / s.rate)) : 0;
                     for (int c = 0; c < s.channels; c++) buf[i * s.channels + c] = v;
                 }
                 double now = wall();
@@ -896,6 +914,7 @@ public final class CallAudioProbe {
             short[] buf = new short[FRAME];
             byte[] bytes = new byte[FRAME * 2];
             long read = 0, nextClock = 0;
+            boolean unstamped = false;
             AudioTimestamp ts = new AudioTimestamp();
             long end = SystemClock.elapsedRealtime() + sec * 1000L;
             r.startRecording();
@@ -906,8 +925,15 @@ public final class CallAudioProbe {
                     for (int i = 0; i < n; i++) { bytes[2 * i] = (byte) buf[i]; bytes[2 * i + 1] = (byte) (buf[i] >> 8); }
                     out.write(bytes, 0, n * 2);
                     read += n;
-                    if (read >= nextClock && r.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
-                        clock.printf(Locale.US, "%d %d %.1f%n", read, ts.framePosition, wall() - (System.nanoTime() - ts.nanoTime) / 1e6);
+                    if (read >= nextClock) {
+                        // Some calls the Redmi's record gives no timestamp at all: then the time the read returned stands in
+                        // (later than the true time by what the read path holds, tens of ms; the log says which was used).
+                        boolean stamped = r.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS;
+                        if (stamped) clock.printf(Locale.US, "%d %d %.1f%n", read, ts.framePosition, wall() - (System.nanoTime() - ts.nanoTime) / 1e6);
+                        else clock.printf(Locale.US, "%d %d %.1f%n", read, read, wall());
+                        if (!stamped && !unstamped) log("no record timestamp at %d s: clock.txt holds read-return times there", read / RATE);
+                        unstamped = !stamped;
+                        clock.flush(); // `stop` kills this process: what was not flushed would be lost
                         nextClock = read + RATE / 2;
                     }
                     if (read % (RATE * 5) < FRAME) {
