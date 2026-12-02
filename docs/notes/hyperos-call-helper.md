@@ -120,11 +120,22 @@ either injected by the probe (`inject`, playing DIR/speech.pcm) or played by the
 | track (one frame) + HAL in-call-music mixing, beyond the mic path | ~140 (track 74) |
 | network + far phone (same as a plain call) | ~245 |
   The helper → far ear part (~385 ms) is the probe's steady-state injection (311 ms after the track's own 74). Error
-  ±40 ms per stage. The November "~150 ms" for the Galaxy was a sum of logged stages, not mouth-to-ear: it left out the
-  iPhone's input and everything after AudioFlinger, so the two phones are not known to differ by much; only the queue
-  depth (Redmi avg 3–5 frames after stalls, Galaxy ~1.9) is shown to be Redmi-specific (~25 ms on average).
+  ±40 ms per stage. The iPhone reports I/O 7.5 ms and input latency 0.9 ms (`audio started`), so the unlogged ~80 ms on
+  its side is voice processing, resampling, Opus and BLE that no log separates.
+- **Same rig with the Galaxy hosting** (iPhone linked to the Galaxy, calling the Redmi): 0.77–0.80 s from the Mac
+  against 0.54–0.55 s in a plain Galaxy call, so iBridge adds ≈ 240 ms there against ≈ 325 ms on the Redmi. Its queue
+  was no shallower (avg 3.6 frames); the Galaxy's injection costs ~80 ms over its mic path, the Redmi's in-call music
+  ~140. So the Redmi-specific part is ≈ 60–90 ms, in HyperOS's in-call-music mixing, which no track setting changed.
+  The November "~150 ms" for the Galaxy was a sum of logged stages, not mouth-to-ear.
+- **Tried and dropped:** trimming the helper's queue 1 s after a stall instead of 10 s on the Redmi (queue 3.1 → 2.4
+  frames, ~14 ms, no measurable change mouth to ear, twice the silent and dropped frames); a 5 ms iPhone I/O buffer
+  (already 7.5 ms, iOS kept it). The silence while the far phone still rings (in-call music runs ~2× fast until the
+  call connects, `silent≈45` per second) is unheard and not a fault.
 - **Not causes:** clipping (real-voice peaks at the helper −6 to −14 dBFS; tones went in at −12 and arrived at −13), mic
   mute (the voice is mixed after it), AudioFlinger underruns (0).
 - Prior art compared: nectarlink (same track, 80 ms buffer, non-blocking writes), Mika (24 kHz, start threshold 20 ms,
   rebuilds a stalled track), AgentCall (48 kHz stereo into `incall_music_uplink` on Qualcomm), gsm2sip#32 (a Redmi's
   `voice_tx` path opens AFE proxy playback that goes nowhere). None reports a quality fix for this path.
+- **What would help, outside this path:** VoLTE on the Redmi's SIM (wideband voice, a shorter network leg; the user's
+  setting, operator support unknown). The ~240 ms iBridge adds on either phone (iPhone side ~110, helper queue ~60,
+  injection 80–140) is shared code; cutting it changes the Galaxy's path too.
