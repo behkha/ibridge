@@ -1,0 +1,88 @@
+# Call helper on HyperOS (Redmi Note 13), 2026-12-02
+
+Phone: Redmi Note 13 (23129RAA4G, SM6225), HyperOS OS2.0 (`ro.miui.ui.version.name` V816), Android 15, adb serial 6905ce0c.
+Before this work the call helper never started by itself there (`audio: off`, "Calls ring on the Redmi Note 13"), and once
+started over USB the iPhone's voice never reached the caller. Four separate causes, each seen on the phone.
+
+## 1. No mDNS record of the phone's own Wireless debugging
+- adbd logs, right after Wireless debugging turns on: `Registering mDNS service adb-6905ce0c-… via native UDS client` then
+  `Could not register mDNS service _adb-tls-connect._tcp, error (-65563)` (kDNSServiceErr_ServiceNotRunning). HyperOS
+  starts `mdnsd` on demand (`init.svc.mdnsd` empty before, `running` after); adbd's first registration comes too early and
+  adbd does not retry while Wireless debugging stays on. Seen after each of 3 restarts.
+- Its port is listening (`*:38625`, `adbwifi started on port …`), but `discoverAll("_adb-tls-connect._tcp")` only finds
+  the Galaxy's record on the same Wi-Fi. When the registration does succeed (toggled again), iBridge's NSD finds and
+  resolves it (both `wlan0` and `wlan1` addresses pass the own-address filter): NSD and the filter were never the problem.
+- What an app may read here: `service.adb.tls.port` is empty (SELinux `adbd_prop`; even the shell is denied),
+  `/proc/net/tcp*` and `ip_local_port_range` give EACCES. The shell sees the range: 37000–50000.
+- Fix (`Adb.scanLoopback`): when mDNS has no new port of this phone, connect to every loopback port in 37000–50000 (then
+  the rest of 32768–60999) and keep those whose listener answers an ADB `CNXN` with `STLS` (only adbd's TLS server does).
+  32 threads, 300 ms connect timeout: 3.1 s, 7.7 s and 14.4 s on the phone (only adbd's port answered). The connection is
+  still TLS with iBridge's paired key, to 127.0.0.1 only, and the helper still has to prove it runs as the shell (DUMP
+  broadcast), so a local app posing as adbd gets no further than it could with a fake mDNS record.
+- Prior art compared first: Shizuku and libadb-android (mDNS only, `isPortAvailable` bind check), ShizukuPlus (resolve
+  timeouts, loopback probes of known ports), KidGuard (same Redmi model: the HyperOS security switch), VibeTTY/ConnectBot
+  `AdbPortScanner` (loopback scan with a CNXN handshake), power-warden (`/proc/net/tcp`: unreadable here).
+
+## 2. iBridge may not switch Wireless debugging (no WRITE_SECURE_SETTINGS)
+- After a restart `adb_wifi_enabled` is 0. The helper's `pm grant … WRITE_SECURE_SETTINGS` fails with
+  `grantRuntimePermission: Neither user 2000 nor current process has android.permission.GRANT_RUNTIME_PERMISSIONS`
+  (the shell package holds it; HyperOS refuses it) until Developer options › "USB debugging (Security settings)" is on
+  (`persist.security.adbinput` 1, readable by the shell only) **and the phone has restarted**: with the switch on and no
+  restart, the grant still failed over Wireless debugging and over USB; after the restart it went through.
+- The user turns that switch on (HyperOS may ask for a Mi account); iBridge never does.
+
+## 3. HyperOS stops iBridge
+- Background autostart was off for iBridge (`MIUIOP(10008): ignore`): its process was found gone mid-test, and switching
+  Autostart off kills it at once. With it on, the service started 2 min after boot by itself.
+- iBridge reads it through AppOpsManager op 10008 (`Adb.autostart`), logged as `audio: HyperOS; autostart …`.
+
+## 4. The iPhone's voice played on the Redmi instead of into the call
+- The helper's uplink track (`USAGE_CALL_ASSISTANT` + `CALL_REDIRECT_PSTN`) goes to stream MUSIC on this phone and is
+  routed like media: to the speaker (device 2) under MODE_CALL_REDIRECT, to the earpiece (device 1) under IN_CALL. On the
+  Galaxy it goes to Telephony Tx (device 18). The relay looked healthy (50 frames/s, speech levels) while the caller heard
+  nothing; the user heard the iPhone's voice from the Redmi.
+- Probe (`tools/call-audio-probe`, mode `route`, mic muted, Redmi away from the listener): with the track's preferred
+  device set to the Telephony Tx output (type 18, listed by `AudioManager.getDevicesStatic`) the beeps reached the caller
+  in REDIRECT (N) and IN_CALL (O); without it they played on the Redmi (P). Android's audio policy gives an explicitly
+  Telephony-Tx-routed MUSIC track the `incall_music_uplink` output (`Telephony Tx` sink, mixed with `voice_tx`).
+  Earlier mode `uplink`: J/K (IN_CALL) were heard only through the air, L/M (REDIRECT) not at all.
+- Fix (`CallHelper.Relay.checkRoute`): one second into a relay, an uplink track that is not on Telephony Tx is opened
+  again with Telephony Tx as its preferred device (the downlink goes on; REDIRECT stays, so the Redmi's earpiece stays
+  quiet), and every later track is opened that way for the helper's life. The Galaxy reports device 18 and is untouched.
+- Real calls after the fix (placed from the iPhone, 2026-12-02 13:25 and 13:28): `relay route 18`, 50–51 frames/s each way,
+  0 underruns, track 73 ms; the caller heard the voice and the keypad tones. Not checked by ear: how loud the Redmi's own
+  earpiece is (REDIRECT + minimum volume, as on the Galaxy).
+
+## Setup on HyperOS (approved "Steps first", design/mockups/P2-HyperOS.html)
+The "Talk on your iPhone" sheet shows, on HyperOS only and only when left: Allow Autostart for iBridge (ticks from op
+10008), Turn on "USB debugging (Security settings)", then restart (ticks once the boot count rose after the sheet first
+asked; orange "HyperOS didn't allow it yet" when the helper ran and still may not switch), then the usual Wireless
+debugging, pairing and code steps. The home screen shows "Calls stop after a restart" (Fix opens the sheet) while either is
+missing.
+
+## Evidence of done
+- Restart with the cable out, Wi-Fi on, nobody touching it: `Could not register mDNS service` → `adb: no mDNS record of
+  this phone; adbd found on [43341] by its loopback ports in 7733 ms` → `helper started over Wireless debugging` →
+  `audio: off → ready` (20 s after the service started), `adb_wifi_enabled` back to 0.
+
+## Fresh-eyes review (2026-12-02), fixed
+- The home warning stayed after Autostart was fixed (also seen by the user): warnings are worked out again when the app
+  comes to the front and when the sheet sees a switch change.
+- A phone paired before the HyperOS steps saw every step ticked after its restart while no helper could start: Wireless
+  debugging stays a step until a helper runs, and turning it on starts the helper at once (not at the next retry).
+- The secure step turned orange before the user was ever asked: only after a restart now. Route checked once per relay,
+  not every second. A replaced uplink track can no longer end the relay through a late failure. The Wi-Fi warning wins
+  over the HyperOS one. Autostart that HyperOS doesn't report is not asked for.
+
+## Not verified
+- The whole "Steps first" sheet from scratch (needs unpairing and taking back the permission); seen: the Autostart step
+  and the home warning, with Autostart switched off and on by the user.
+- The Galaxy's restart test (its Wi-Fi had to stay off) and a Galaxy call on this build (the iPhone is linked to the
+  Redmi). On the Galaxy this build was installed and reached `ready` with a helper started over USB, without HyperOS lines.
+
+## Left (rated, not done)
+- A hostile local app answering STLS on a lower port than adbd's gets tried first and its TLS failure stops the start;
+  twice in a row makes iBridge forget its pairing (as a fake mDNS record could before; 1×6).
+- An app update can stay on the old helper until it dies when the update lands before Wi-Fi is reported (seen twice
+  while installing builds; users rarely update; 2×2).
+- The first call after each helper start loses about a second of the iPhone's voice while the track is reopened (3×1).

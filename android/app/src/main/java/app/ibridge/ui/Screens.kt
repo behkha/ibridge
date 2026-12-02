@@ -302,17 +302,23 @@ fun CallsRow(ui: AudioUi, onSetup: () -> Unit, onWarning: (AudioBlock) -> Unit) 
             SetupRow(stringResource(R.string.warn_calls_wifi), stringResource(R.string.warn_calls_wifi_note), RowState.DENIED, stringResource(R.string.warn_calls_wifi_action)) { onWarning(ui.block) }
         ui.block == AudioBlock.AUTO_BLOCKER ->
             SetupRow(stringResource(R.string.warn_calls_blocker), stringResource(R.string.warn_calls_blocker_note), RowState.DENIED, stringResource(R.string.action_settings)) { onWarning(ui.block) }
+        ui.block == AudioBlock.HYPEROS ->
+            SetupRow(stringResource(R.string.warn_calls_hyperos), stringResource(R.string.warn_calls_hyperos_note), RowState.DENIED, stringResource(R.string.action_fix), onSetup)
         ui.block == AudioBlock.UNSUPPORTED ->
             SetupRow(stringResource(R.string.warn_calls_unsupported), stringResource(R.string.warn_calls_unsupported_note), RowState.INFO, null) {}
     }
 }
 
-private class Step(val title: String, val note: String?, val done: Boolean)
+/** What a step's button opens. */
+enum class StepOpens { WIRELESS, AUTOSTART, DEVELOPER }
+
+/** [bad]: the step failed and needs the user again (orange). */
+private class Step(val title: String, val note: String?, val done: Boolean, val opens: StepOpens = StepOpens.WIRELESS, val bad: Boolean = false)
 
 /** "Talk on your iPhone": live steps that tick themselves, one button. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CallsSheet(ui: AudioUi, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+fun CallsSheet(ui: AudioUi, onOpen: (StepOpens) -> Unit, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val paired = ui.pair == PairStep.DONE || ui.state != AudioState.SETUP
     DisposableEffect(Unit) {
@@ -321,18 +327,39 @@ fun CallsSheet(ui: AudioUi, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
     }
     // Developer options step: shown only when they were off as the sheet opened.
     val devWasOff = rememberSaveable { mutableStateOf(!CallAudio.adb.developerOptionsOn) }
-    LaunchedEffect(paired, ui.state) { if (paired && ui.state == AudioState.READY) { delay(1200); onDismiss() } }
+    // HyperOS steps (P2-HyperOS, "Steps first"): shown when they were left as the sheet opened, before Wireless debugging.
+    val hyper = CallAudio.adb.hyperOs
+    val autostartWasOff = rememberSaveable { mutableStateOf(hyper && CallAudio.adb.autostart == false) }
+    val secureWasOff = rememberSaveable { mutableStateOf(hyper && !CallAudio.adb.canSwitch) }
 
     val steps = buildList {
         if (devWasOff.value) add(
             if (ui.developerOptions) Step(stringResource(R.string.calls_step_dev_done), null, true)
             else Step(stringResource(R.string.calls_step_dev), stringResource(R.string.calls_step_dev_note), false)
         )
-        add(Step(stringResource(R.string.calls_step_wireless), stringResource(R.string.calls_step_wireless_note), paired || ui.wireless))
+        if (autostartWasOff.value) add(
+            if (ui.autostart == true) Step(stringResource(R.string.calls_step_autostart_done), null, true)
+            else Step(stringResource(R.string.calls_step_autostart), stringResource(R.string.calls_step_autostart_note), false, StepOpens.AUTOSTART)
+        )
+        if (secureWasOff.value) add(
+            when {
+                ui.canSwitch -> Step(stringResource(R.string.calls_step_secure_done), null, true)
+                // Restarted, and a helper started since (so it asked HyperOS), and still no permission.
+                ui.restarted && ui.state == AudioState.READY -> Step(stringResource(R.string.calls_step_secure_bad), stringResource(R.string.calls_step_secure_bad_note), false, StepOpens.DEVELOPER, bad = true)
+                ui.restarted -> Step(stringResource(R.string.calls_step_secure_done), null, true)
+                else -> Step(stringResource(R.string.calls_step_secure), stringResource(R.string.calls_step_secure_note), false, StepOpens.DEVELOPER)
+            }
+        )
+        // After the HyperOS restart Wireless debugging is off and iBridge may not switch it yet: it is needed once more,
+        // until a helper runs (which gets the permission), even when this phone was paired before.
+        val wirelessDone = ui.wireless || ui.state == AudioState.READY || (paired && !(secureWasOff.value && !ui.canSwitch))
+        add(Step(stringResource(R.string.calls_step_wireless), stringResource(R.string.calls_step_wireless_note), wirelessDone))
         add(Step(stringResource(R.string.calls_step_pair), null, paired || ui.pairingScreen))
         add(Step(stringResource(R.string.calls_step_code), stringResource(R.string.calls_step_code_note), paired))
     }
     val current = steps.indexOfFirst { !it.done }
+    LaunchedEffect(current, ui.state) { if (current < 0 && ui.state == AudioState.READY) { delay(1200); onDismiss() } }
+    val opens = steps.getOrNull(current)?.opens ?: StepOpens.WIRELESS
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -348,11 +375,18 @@ fun CallsSheet(ui: AudioUi, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
             Text(stringResource(R.string.calls_sheet_title), fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = C.ink)
             steps.forEachIndexed { i, s -> StepRow(i + 1, s, now = i == current) }
             Button(
-                onClick = onOpenSettings,
+                onClick = { onOpen(opens) },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = C.accent, contentColor = Color.White),
-            ) { Text(stringResource(R.string.calls_open_wireless), fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            ) {
+                val label = when (opens) {
+                    StepOpens.AUTOSTART -> R.string.calls_open_autostart
+                    StepOpens.DEVELOPER -> R.string.calls_open_developer
+                    StepOpens.WIRELESS -> R.string.calls_open_wireless
+                }
+                Text(stringResource(label), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -362,16 +396,18 @@ private fun StepRow(n: Int, s: Step, now: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
         val (bg, fg) = when {
             s.done -> C.linked to Color.White
+            s.bad -> C.warnBg to C.warn
             now -> C.accent to Color.White
             else -> C.grey to C.step
         }
-        Box(Modifier.size(30.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
+        val ring = if (s.bad) Modifier.border(1.5.dp, C.warnBorder, CircleShape) else Modifier
+        Box(Modifier.size(30.dp).background(bg, CircleShape).then(ring), contentAlignment = Alignment.Center) {
             if (s.done) StrokeIcon(Glyph.CHECK, fg, size = 16, width = 2.6f)
             else Text(n.toString(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = fg)
         }
         Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(s.title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = C.ink)
-            if (!s.done) s.note?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = C.step) }
+            if (!s.done) s.note?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = if (s.bad) C.warnInk else C.step) }
         }
     }
 }

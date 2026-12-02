@@ -26,6 +26,10 @@ import java.util.Locale;
  *   restore  unmute the mic after a killed run (a taken audio mode is tied to this
  *            process's Binder token, so AudioService drops it when the process dies)
  *   stop     kill an armed or running probe
+ *   uplink W P  no file: which setting lets the injected beeps reach the far phone (2026-12-02, Redmi Note 13):
+ *            J IN_CALL mic on (1 beep), K IN_CALL mic muted (2), L REDIRECT mic on (3), M REDIRECT mic muted (4).
+ *   route W P  no file, mic muted: the uplink track routed explicitly to Telephony Tx (AOSP then picks the
+ *            in-call-music output): N REDIRECT (1 beep), O IN_CALL (2), P IN_CALL without it (3, the control).
  *   listen W P  like run, but writes no file and asks the open questions: phases E-H (1-4 beeps on
  *            the far phone) test whether the Galaxy's earpiece goes quiet. Starts once the call is
  *            ACTIVE (precise call state), so an outgoing call's ringing is skipped.
@@ -68,6 +72,8 @@ public final class CallAudioProbe {
             case "restore": setMicMute(false); break;
             case "run": run(arg(args, 1, 60), arg(args, 2, 12)); break;
             case "listen": listen(arg(args, 1, 600), arg(args, 2, 15)); break;
+            case "uplink": uplink(arg(args, 1, 600), arg(args, 2, 15)); break;
+            case "route": route(arg(args, 1, 600), arg(args, 2, 15)); break;
             case "stop":
                 Runtime.getRuntime().exec(new String[] {"pkill", "-f", "app.ibridge.probe.CallAudioProbe run"}).waitFor();
                 log("armed/running probes killed"); break;
@@ -235,6 +241,92 @@ public final class CallAudioProbe {
             if (track != null) { try { track.stop(); } catch (Throwable ignored) { } track.release(); }
         }
         log("listen done (nothing was written to a file)");
+    }
+
+    static void route(int waitSec, int phaseSec) throws Exception {
+        Runtime.getRuntime().addShutdownHook(new Thread(CallAudioProbe::restore));
+        Thread.setDefaultUncaughtExceptionHandler((th, e) -> { log("crash in %s: %s", th.getName(), e); restore(); System.exit(1); });
+        android.media.AudioDeviceInfo tx = null;
+        for (android.media.AudioDeviceInfo d : (android.media.AudioDeviceInfo[]) android.media.AudioManager.class
+                .getMethod("getDevicesStatic", int.class).invoke(null, android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+            log("output device type %d id %d %s", d.getType(), d.getId(), d.getProductName());
+            if (d.getType() == android.media.AudioDeviceInfo.TYPE_TELEPHONY) tx = d;
+        }
+        if (tx == null) { log("no Telephony Tx device listed"); return; }
+        long deadline = SystemClock.elapsedRealtime() + waitSec * 1000L;
+        log("waiting up to %d s for an ACTIVE call", waitSec);
+        while (!preciseState().contains("Foreground call state: 1,")) {
+            if (SystemClock.elapsedRealtime() > deadline) { log("no call came; stopping"); return; }
+            SystemClock.sleep(200);
+        }
+        micWasMuted = Boolean.TRUE.equals(call("isMicrophoneMuted"));
+        setMicMute(true);
+        takeMode(MODE_CALL_REDIRECT);
+        AudioTrack track = timed("uplink track", CallAudioProbe::uplinkTrack);
+        if (track == null) { restore(); return; }
+        log("setPreferredDevice(Telephony Tx id %d): %s", tx.getId(), track.setPreferredDevice(tx));
+        AudioRecord record = timed("downlink record", CallAudioProbe::downlinkRecord);
+        Down down = record != null ? new Down(record, false) : null;
+        Thread up = new Thread(() -> writer(track), "uplink");
+        if (down != null) down.start();
+        up.start();
+        try {
+            for (char p : "NOP".toCharArray()) {
+                if (mode() == MODE_NORMAL && !modeTaken) { log("call ended"); break; }
+                switch (p) {
+                    case 'N': beeps = 1; log(">>> N: REDIRECT, Telephony Tx"); break;
+                    case 'O': beeps = 2; giveBackMode(); log(">>> O: IN_CALL, Telephony Tx"); break;
+                    case 'P': beeps = 3; log(">>> P: IN_CALL, no preferred device: %s", track.setPreferredDevice(null)); break;
+                }
+                phase(p, phaseSec, down, track, null);
+            }
+        } finally {
+            stop = true;
+            restore();
+            up.join(500);
+            if (down != null) down.finish();
+            try { track.stop(); } catch (Throwable ignored) { }
+            track.release();
+        }
+        log("route done (nothing was written to a file)");
+    }
+
+    static void uplink(int waitSec, int phaseSec) throws Exception {
+        Runtime.getRuntime().addShutdownHook(new Thread(CallAudioProbe::restore));
+        Thread.setDefaultUncaughtExceptionHandler((th, e) -> { log("crash in %s: %s", th.getName(), e); restore(); System.exit(1); });
+        long deadline = SystemClock.elapsedRealtime() + waitSec * 1000L;
+        log("waiting up to %d s for an ACTIVE call", waitSec);
+        while (!preciseState().contains("Foreground call state: 1,")) {
+            if (SystemClock.elapsedRealtime() > deadline) { log("no call came; stopping"); return; }
+            SystemClock.sleep(200);
+        }
+        micWasMuted = Boolean.TRUE.equals(call("isMicrophoneMuted"));
+        log("call ACTIVE (mode %d, mic muted %s)", mode(), micWasMuted);
+        AudioTrack track = timed("uplink track", CallAudioProbe::uplinkTrack);
+        AudioRecord record = timed("downlink record", CallAudioProbe::downlinkRecord);
+        Down down = record != null ? new Down(record, false) : null;
+        Thread up = track != null ? new Thread(() -> writer(track), "uplink") : null;
+        if (down != null) down.start();
+        if (up != null) up.start();
+        try {
+            for (char p : "JKLM".toCharArray()) {
+                if (mode() == MODE_NORMAL && !modeTaken) { log("call ended"); break; }
+                switch (p) {
+                    case 'J': beeps = 1; setMicMute(false); log(">>> J: IN_CALL, mic on"); break;
+                    case 'K': beeps = 2; setMicMute(true); log(">>> K: IN_CALL, mic muted"); break;
+                    case 'L': beeps = 3; setMicMute(false); takeMode(MODE_CALL_REDIRECT); log(">>> L: REDIRECT, mic on"); break;
+                    case 'M': beeps = 4; setMicMute(true); log(">>> M: REDIRECT, mic muted"); break;
+                }
+                phase(p, phaseSec, down, track, null);
+            }
+        } finally {
+            stop = true;
+            restore();
+            if (up != null) up.join(500);
+            if (down != null) down.finish();
+            if (track != null) { try { track.stop(); } catch (Throwable ignored) { } track.release(); }
+        }
+        log("uplink done (nothing was written to a file)");
     }
 
     static String preciseState() {

@@ -1,0 +1,246 @@
+<title>iBridge HyperOS Steps</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: one column of decisions; each decision is a row of phone frames with notes outside the frames. */
+:root{
+  --bg:#F4F5F8; --fg:#0E1A2B; --muted:#4A5566; --line:#DADEE5; --card:#FFFFFF; --accent:#1D5BD8; --pick:#137A4B; --pickBg:#E6F4EC;
+  --doc:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#10151D;--fg:#E8ECF2;--muted:#A3ADBC;--line:#2A3340;--card:#171E28;--accent:#7FA6F5;--pick:#5FCB95;--pickBg:#173326;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10151D;--fg:#E8ECF2;--muted:#A3ADBC;--line:#2A3340;--card:#171E28;--accent:#7FA6F5;--pick:#5FCB95;--pickBg:#173326;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--doc);font-size:15px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:48px}
+h1{font-size:30px;line-height:1.2;margin:0;text-wrap:balance}
+h2{font-size:21px;margin:0;text-wrap:balance}
+h3{font-size:16px;margin:0}
+p{margin:0;max-width:68ch}
+.lead{display:flex;flex-direction:column;gap:10px}
+.lead p{color:var(--muted)}
+section{display:flex;flex-direction:column;gap:18px}
+.q{color:var(--muted);font-size:14px;letter-spacing:.04em;text-transform:uppercase;font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.opt{display:flex;flex-direction:column;gap:12px;min-width:0;flex:1 1 300px;max-width:560px}
+.opt.rec .tag{background:var(--pickBg);color:var(--pick)}
+.tag{align-self:flex-start;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--line);color:var(--muted)}
+.frames{display:flex;gap:14px;flex-wrap:wrap}
+.notes{font-size:14px;color:var(--muted);display:flex;flex-direction:column;gap:6px;max-width:560px}
+.notes b{color:var(--fg);font-weight:600}
+.refs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.ref{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px;min-width:0}
+.ref a{color:var(--accent);word-break:break-all}
+.flow{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;font-size:14px;display:flex;flex-direction:column;gap:8px}
+.flow ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+
+/* phone frame: screens are drawn at 390x844 and scaled */
+.frame{width:250px;height:541px;border-radius:34px;overflow:hidden;box-shadow:0 0 0 7px #121821,0 10px 30px rgba(10,20,40,.18);flex:none;position:relative}
+.frame.small{height:330px}
+.screen{width:390px;height:844px;transform:scale(.641);transform-origin:top left;box-sizing:border-box;position:absolute;inset:0 auto auto 0}
+.cap{font-size:12px;color:var(--muted);text-align:center;margin-top:12px;width:250px}
+
+/* Android screen tokens (fixed: product mockups are light) */
+.and{background:#FBFBFD;color:#0E1A2B;font-family:"Roboto",system-ui,sans-serif;padding:48px 16px 24px;display:flex;flex-direction:column;gap:14px}
+.and h4{margin:0;padding:0 8px;font-size:28px;line-height:36px;font-weight:500}
+.and .sub{padding:0 8px;font-size:15px;line-height:22px;color:#3F4A5A}
+.row{padding:14px 16px;border-radius:18px;background:#fff;border:1px solid #E3E6EB;display:flex;align-items:center;gap:14px}
+.row .b{width:40px;height:40px;flex:none;border-radius:20px;display:flex;align-items:center;justify-content:center}
+.row .t{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.row .t div:first-child{font-size:16px;font-weight:500}
+.row .t div+div{font-size:14px;line-height:19px;color:#5B6472}
+.row .btn{height:40px;padding:0 16px;border-radius:20px;display:flex;align-items:center;font-size:14px;font-weight:500;flex:none}
+.done .b{background:#E6F4EC}.todo .b{background:#EAF0FC}.warn{border-color:#F2C9A0}.warn .b{background:#FFF1E0}.warn .t div+div{color:#7A3E00}.warn .btn{background:#FFF1E0;color:#7A3E00}
+.todo{border-color:#BFD0F4}.todo .btn{background:#1D5BD8;color:#fff}
+.grey .b{background:#EEF0F3}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:28px 28px 0 0;padding:14px 20px 34px;display:flex;flex-direction:column;gap:14px;box-shadow:0 -8px 30px rgba(0,0,0,.12)}
+.scrim{position:absolute;inset:0;background:rgba(14,26,43,.38)}
+.grab{width:36px;height:4px;border-radius:2px;background:#C9CED6;align-self:center}
+.step{display:flex;gap:14px;align-items:flex-start}
+.step .n{width:30px;height:30px;border-radius:15px;flex:none;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:500}
+.step .n.ok{background:#137A4B;color:#fff}.step .n.now{background:#1D5BD8;color:#fff}.step .n.next{background:#EEF0F3;color:#5B6472}
+.step .x{display:flex;flex-direction:column;gap:2px;flex:1}
+.step .x div:first-child{font-size:16px;font-weight:500}
+.step .x div+div{font-size:14px;color:#5B6472;line-height:19px}
+.pill{height:48px;border-radius:24px;background:#1D5BD8;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:500}
+.pill.ghost{background:#EAF0FC;color:#1D5BD8}
+/* notification shade */
+.shade{background:#1B2028;color:#E9EDF3;font-family:"Roboto",system-ui,sans-serif;padding:52px 12px 20px;display:flex;flex-direction:column;gap:10px}
+.clock{font-size:44px;font-weight:400;padding:0 12px 10px}
+.ntf{background:#2A313C;border-radius:26px;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.ntf .h{display:flex;align-items:center;gap:8px;font-size:13px;color:#AAB3C0}
+.ntf .ic{width:22px;height:22px;border-radius:11px;background:#1D5BD8;display:flex;align-items:center;justify-content:center}
+.ntf .ti{font-size:16px;font-weight:500}
+.ntf .tx{font-size:14px;color:#C4CBD6;line-height:19px}
+.reply{margin-top:4px;height:48px;border-radius:24px;background:#3A4350;display:flex;align-items:center;padding:0 8px 0 18px;gap:8px;font-size:17px;letter-spacing:6px}
+.reply .send{margin-left:auto;width:36px;height:36px;border-radius:18px;background:#8FB0F5;display:flex;align-items:center;justify-content:center}
+.seg{display:flex;gap:4px}.seg i{flex:1;height:4px;border-radius:2px;background:#4A5361}.seg i.on{background:#8FB0F5}
+/* iPhone screen tokens */
+.ios{background:#fff;color:#0E1A2B;font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;display:flex;flex-direction:column;position:relative}
+.ios .top{padding:60px 20px 8px;display:flex;align-items:center;justify-content:space-between}
+.ios .top b{font-size:34px;font-weight:700}
+.lp{height:30px;padding:0 12px;border-radius:15px;background:#E6F4EC;color:#0F5E3A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.lp i{width:8px;height:8px;border-radius:4px;background:#137A4B}
+.num{text-align:center;font-size:36px;font-weight:500;letter-spacing:1px;margin-top:26px}
+.who{text-align:center;color:#1D5BD8;font-size:17px;font-weight:600;height:24px}
+.pad{display:grid;grid-template-columns:repeat(3,78px);gap:14px 26px;justify-content:center;margin-top:18px}
+.k{width:78px;height:78px;border-radius:39px;background:#EEF0F3;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.k b{font-size:34px;font-weight:400;line-height:38px}.k s{text-decoration:none;font-size:10px;font-weight:600;letter-spacing:2px;height:12px}
+.acts{display:flex;justify-content:center;align-items:center;gap:22px;margin-top:22px}
+.green{width:78px;height:78px;border-radius:39px;background:#34C759;display:flex;align-items:center;justify-content:center}
+.textb{height:56px;padding:0 30px;border-radius:28px;background:#1D5BD8;color:#fff;font-size:17px;font-weight:600;display:flex;align-items:center;gap:8px}
+.textb.sm{height:44px;padding:0 18px;background:#EAF0FC;color:#1D5BD8;font-size:15px}
+.tabs{position:absolute;left:16px;right:16px;bottom:24px;height:62px;border-radius:31px;background:rgba(249,250,251,.92);box-shadow:0 2px 14px rgba(0,0,0,.1);display:flex;justify-content:space-around;align-items:center;font-size:11px;color:#7A8291}
+.tabs span{display:flex;flex-direction:column;align-items:center;gap:3px}.tabs .on{color:#1D5BD8}
+.tabs svg{width:22px;height:22px}
+.callrow{display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid #E3E6EB;min-height:60px;box-sizing:border-box}
+.callrow .t{flex:1}.callrow .t div:first-child{font-size:17px;font-weight:600}.callrow .t div+div{font-size:14px;color:#6B7380}
+.callrow .w{font-size:15px;color:#6B7380}
+/* CallKit system screens */
+.ck{background:linear-gradient(180deg,#5B6B7E,#2E3742);color:#fff;font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding-top:120px;gap:6px}
+.ck .nm{font-size:34px;font-weight:500}.ck .via{font-size:17px;opacity:.75}
+.ck .btns{position:absolute;bottom:110px;left:0;right:0;display:flex;justify-content:space-around}
+.ck .rb{width:78px;height:78px;border-radius:39px;display:flex;align-items:center;justify-content:center}
+.ck .grid{display:grid;grid-template-columns:repeat(3,78px);gap:26px 34px;margin-top:150px}
+.ck .g{width:78px;height:78px;border-radius:39px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center}
+.ck .gl{font-size:12px;text-align:center;margin-top:6px;opacity:.85}
+.strip{margin:6px 16px 0;height:44px;border-radius:22px;background:#34C759;color:#fff;display:flex;align-items:center;padding:0 16px;gap:10px;font-size:15px;font-weight:600}
+.strip span{margin-left:auto;font-variant-numeric:tabular-nums}
+.grp{margin:20px 16px 0;background:#fff;border-radius:14px}
+.grp .r{display:flex;align-items:center;justify-content:space-between;padding:0 16px;min-height:48px;font-size:17px;border-bottom:1px solid #E3E6EB}
+.grp .r:last-child{border-bottom:0}
+.dot{display:inline-flex;align-items:center;gap:6px;color:#6B7380;font-size:15px}.dot i{width:8px;height:8px;border-radius:4px;background:#137A4B}
+.card{margin:4px 16px 0;padding:18px;border-radius:22px;background:#E6F4EC;color:#0F4D31;display:flex;flex-direction:column;gap:10px}
+.stats{display:flex;gap:8px}.stats div{flex:1;background:rgba(255,255,255,.7);border-radius:14px;padding:10px 12px;font-size:13px}.stats b{display:block;font-size:17px}
+@media (prefers-reduced-motion: no-preference){.ref,.opt{transition:transform .15s}}
+</style>
+
+<style>
+.step.bad .n{background:#FFF1E0;color:#A65300;border:1.5px solid #F2C9A0}
+.step.bad .x div+div{color:#7A3E00}
+.hy{font-size:12px;font-weight:600;color:#5B6472;letter-spacing:.04em;text-transform:uppercase}
+</style>
+<div class="wrap">
+  <div class="lead">
+    <h1>Calls on a Redmi: the HyperOS steps</h1>
+    <p>On the Redmi Note 13, calls reach the iPhone only after two HyperOS switches and one restart. Without "USB debugging (Security settings)" iBridge can't turn Wireless debugging on after a restart. HyperOS applies that switch only after the phone restarts. Without Background autostart, HyperOS stops iBridge and doesn't start it after a restart. Samsung phones never see these steps.</p>
+  </div>
+
+  <section>
+    <div class="q">Decision · Where the HyperOS steps go</div>
+    <div class="opts">
+
+      <div class="opt rec">
+        <span class="tag">Recommended</span>
+        <h3>Steps first</h3>
+        <div class="frames">
+          <div>
+            <div class="frame"><div class="screen and" style="padding:0">
+              <div class="scrim"></div>
+              <div class="sheet">
+                <div class="grab"></div>
+                <div style="font-size:22px;font-weight:500">Talk on your iPhone</div>
+                <div class="step"><div class="n ok">✓</div><div class="x"><div>Developer options are on</div></div></div>
+                <div class="step"><div class="n now">2</div><div class="x"><div>Allow Autostart for iBridge</div><div>Background autostart › iBridge</div></div></div>
+                <div class="step"><div class="n next">3</div><div class="x"><div>Turn on “USB debugging (Security settings)”, then restart</div><div>Developer options, below USB debugging</div></div></div>
+                <div class="step"><div class="n next">4</div><div class="x"><div>Turn on Wireless debugging</div></div></div>
+                <div class="step"><div class="n next">5</div><div class="x"><div>Tap “Pair device with pairing code”</div></div></div>
+                <div class="step"><div class="n next">6</div><div class="x"><div>Type the code into iBridge's notification</div></div></div>
+                <div class="pill">Open Autostart</div>
+              </div>
+            </div></div>
+            <div class="cap">Before pairing; the button follows the step</div>
+          </div>
+          <div>
+            <div class="frame"><div class="screen and" style="padding:0">
+              <div class="scrim"></div>
+              <div class="sheet">
+                <div class="grab"></div>
+                <div style="font-size:22px;font-weight:500">Talk on your iPhone</div>
+                <div class="step"><div class="n ok">✓</div><div class="x"><div>Developer options are on</div></div></div>
+                <div class="step"><div class="n ok">✓</div><div class="x"><div>Autostart is on</div></div></div>
+                <div class="step"><div class="n ok">✓</div><div class="x"><div>Restarted</div></div></div>
+                <div class="step"><div class="n now">4</div><div class="x"><div>Turn on Wireless debugging</div><div>Settings › Developer options › Wireless debugging. Wi-Fi must be on.</div></div></div>
+                <div class="step"><div class="n next">5</div><div class="x"><div>Tap “Pair device with pairing code”</div></div></div>
+                <div class="step"><div class="n next">6</div><div class="x"><div>Type the code into iBridge's notification</div></div></div>
+                <div class="pill">Open Wireless debugging</div>
+              </div>
+            </div></div>
+            <div class="cap">After the restart: Set up opens it here</div>
+          </div>
+          <div>
+            <div class="frame"><div class="screen and" style="padding:0">
+              <div class="scrim"></div>
+              <div class="sheet">
+                <div class="grab"></div>
+                <div style="font-size:22px;font-weight:500">Talk on your iPhone</div>
+                <div class="step"><div class="n ok">✓</div><div class="x"><div>Developer options are on</div></div></div>
+                <div class="step"><div class="n ok">✓</div><div class="x"><div>Autostart is on</div></div></div>
+                <div class="step bad"><div class="n">3</div><div class="x"><div>HyperOS didn't allow it yet</div><div>Check “USB debugging (Security settings)” is on, then restart again.</div></div></div>
+                <div class="step"><div class="n ok">✓</div><div class="x"><div>Paired</div></div></div>
+                <div class="pill">Open Developer options</div>
+              </div>
+            </div></div>
+            <div class="cap">If HyperOS still refused it after pairing</div>
+          </div>
+        </div>
+        <div class="notes">
+          <p><b>Why:</b> one restart covers both switches. Pairing then happens on a phone that already allows everything, so the helper gets its permission on the first start and there's nothing left to do afterwards.</p>
+          <p><b>How steps tick:</b> Autostart ticks when iBridge reads it as on. Step 3 ticks once the phone has restarted after the step was shown, and turns orange if the helper is still refused after pairing.</p>
+          <p><b>Trade-off:</b> six steps instead of four, and a restart in the middle of setup.</p>
+        </div>
+      </div>
+
+      <div class="opt">
+        <span class="tag">Option B</span>
+        <h3>Steps after pairing</h3>
+        <div class="frames">
+          <div>
+            <div class="frame"><div class="screen and" style="padding:0">
+              <div class="scrim"></div>
+              <div class="sheet">
+                <div class="grab"></div>
+                <div style="font-size:22px;font-weight:500">Talk on your iPhone</div>
+                <div class="step"><div class="n ok">✓</div><div class="x"><div>Paired</div></div></div>
+                <div class="step"><div class="n now">5</div><div class="x"><div>Allow Autostart for iBridge</div><div>Background autostart › iBridge</div></div></div>
+                <div class="step"><div class="n next">6</div><div class="x"><div>Turn on “USB debugging (Security settings)”, then restart</div></div></div>
+                <div class="step"><div class="n next">7</div><div class="x"><div>After the restart, turn on Wireless debugging once</div></div></div>
+                <div class="pill">Open Autostart</div>
+              </div>
+            </div></div>
+            <div class="cap">Appears once calls already work</div>
+          </div>
+        </div>
+        <div class="notes">
+          <p><b>Good:</b> calls work at once; the HyperOS steps come only where they're needed, and the helper can tick every step itself.</p>
+          <p><b>Trade-off:</b> one more Wireless debugging round after the restart, because iBridge can't switch it on until HyperOS allows it. Seven steps in all.</p>
+        </div>
+      </div>
+
+      <div class="opt">
+        <span class="tag">Option C</span>
+        <h3>Home warning only</h3>
+        <div class="frames">
+          <div>
+            <div class="frame"><div class="screen and">
+              <h4>iBridge</h4>
+              <div class="row warn"><div class="b"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A65300" stroke-width="2.2" stroke-linecap="round"><path d="M12 7v6M12 16.5h.01"/></svg></div><div class="t"><div>Calls stop after a restart</div><div>Two HyperOS switches are left.</div></div><div class="btn">Fix</div></div>
+            </div></div>
+            <div class="cap">Setup sheet unchanged; Fix opens Option B's steps</div>
+          </div>
+        </div>
+        <div class="notes">
+          <p><b>Good:</b> no change to the approved sheet.</p>
+          <p><b>Trade-off:</b> setup looks finished when it isn't, and the first restart silently moves calls back to the Redmi.</p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <div class="q">Same in every option</div>
+    <div class="notes">
+      <p>The home screen reuses the existing warning list: "Calls stop after a restart" shows on a HyperOS phone while iBridge can't switch Wireless debugging itself. Its Fix button opens the sheet at the step that's missing.</p>
+    </div>
+  </section>
+</div>
