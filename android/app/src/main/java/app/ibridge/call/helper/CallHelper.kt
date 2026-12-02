@@ -46,7 +46,8 @@ import kotlin.system.exitProcess
  * call, or restores the Galaxy itself.
  * It relays only the call iBridge answered or placed: `answer` and `dial` are refused while the Galaxy has another call,
  * and the relay stops when a second call takes the Galaxy.
- * Proven in tools/call-audio-probe (docs/notes/call-audio-spike.md). Call audio is never written anywhere.
+ * Proven in tools/call-audio-probe (docs/notes/call-audio-spike.md). Call audio is never written anywhere (the debug
+ * `trace` logs when each of the iPhone's frames came and how loud it was, nothing more).
  */
 object CallHelper {
     private const val TAG = "iBridge"
@@ -63,6 +64,16 @@ object CallHelper {
     @Volatile private var upPrime = 2
     /** Frames the uplink keeps in hand: when the queue held more than this beyond the frame due for 1 s, the extra go. */
     @Volatile private var upSpare = 1
+    /**
+     * Frames the uplink plays before a dry queue starts to count as the link's jitter; 0 (the default): from the first.
+     * A call begins with a burst (the iPhone's audio and the short connection interval both start) and often a gap right
+     * after it: that gap arms the 10 s hold with the burst still queued, which kept the caller 25-70 ms further behind for
+     * the call's first 10-15 s in half of the calls measured 2026-12-02. With 250 (5 s) the queue is at its steady depth
+     * from the third second, at the price of about one more silent frame in those 15 s (the arrivals of six calls replayed
+     * both ways): a trade, so it is off until someone chooses it. Counted from each start of the uplink: a relay's start,
+     * a track opened again ([Relay.checkRoute]), a relay resumed by a new helper. Tunable (`tune`).
+     */
+    @Volatile private var upSettle = 0
     /**
      * Samples the uplink track may hold ahead of the call. One frame (20 ms) measured 72 ms from write to the call (the
      * path itself adds ~50 ms), two frames 98 ms; half a frame starved it (underruns every write). Tunable (`tune`).
@@ -321,7 +332,10 @@ object CallHelper {
         private var micWas: Boolean? = null
         private var modeTaken = false
         private var volWas = -1
-        private val upQueue = ArrayDeque<ByteArray>()
+        /** An uplink frame and when it reached the helper (nanoTime). */
+        private class Up(val at: Long, val pcm: ByteArray)
+        private val upQueue = ArrayDeque<Up>()
+        private var upLast = 0L
         private var dtmfLeft = 0
         private var dtmfLow = 0.0
         private var dtmfHigh = 0.0
@@ -330,18 +344,26 @@ object CallHelper {
         private val down = AtomicInteger(); private val up = AtomicInteger(); private val silent = AtomicInteger(); private val upDropped = AtomicInteger()
         /** Uplink queue at each take, and ms of sound the track held ahead of the call after each write (min/avg/max). */
         private val upDepth = Spread(); private val trackMs = Spread()
+        /** ms between two uplink frames arriving, and ms each frame played waited in the queue (min/avg/max). */
+        private val upGap = Spread(); private val upWait = Spread()
+        /** Debug `trace`: until then (elapsedRealtime) every arriving uplink frame is logged as its time and four 5 ms levels. */
+        @Volatile private var traceUntil = 0L
+        private val trace = StringBuilder()
+        private var traceBase = 0L
         private val downLevel = Level(); private val upLevel = Level()
         private var underrunsBefore = 0
         /** [checkRoute] looked at this relay's uplink once. */
         private var routeChecked = false
 
-        /** Debug: new uplink buffer sizes, applied at once (`{"c":"tune","trackFrames":n,"upPrime":n,"upSpare":n}`). */
+        /** Debug: new uplink buffer sizes, applied at once (`{"c":"tune","trackFrames":n,"upPrime":n,"upSpare":n,"upSettle":n}`), and `"trace":seconds`. */
         @Synchronized fun tune(c: JSONObject) {
             if (c.has("upPrime")) upPrime = c.optInt("upPrime").coerceIn(1, 6)
             if (c.has("upSpare")) upSpare = c.optInt("upSpare").coerceIn(0, 6)
+            if (c.has("upSettle")) upSettle = c.optInt("upSettle").coerceIn(0, 1500)
             if (c.has("trackFrames")) trackFrames = c.optInt("trackFrames").coerceIn(Wire.FRAME / 2, Wire.FRAME * 8)
+            if (c.has("trace")) traceUntil = SystemClock.elapsedRealtime() + c.optInt("trace").coerceIn(0, 900) * 1000L
             val got = track?.let { runCatching { it.setBufferSizeInFrames(trackFrames) }.getOrNull() }
-            log("tune: upPrime $upPrime upSpare $upSpare trackFrames $trackFrames (track took ${got ?: "-"})")
+            log("tune: upPrime $upPrime upSpare $upSpare upSettle $upSettle trackFrames $trackFrames (track took ${got ?: "-"}) trace ${maxOf(0L, traceUntil - SystemClock.elapsedRealtime()) / 1000} s")
         }
 
         /** What [restore] gives back on a resumed relay, instead of what the Galaxy has now. */
@@ -386,7 +408,8 @@ object CallHelper {
             underrunsBefore = 0
             routeChecked = false
             downLevel.take(); upLevel.take()
-            synchronized(upQueue) { upQueue.clear() }
+            synchronized(upQueue) { upQueue.clear(); upLast = 0; trace.setLength(0) }
+            upGap.take(); upWait.take()
             running = true
             val g = ++gen
             loops = listOf(Thread({ downLoop(r, g) }, "ibridge-down"), Thread({ upLoop(t, g) }, "ibridge-up"))
@@ -467,9 +490,31 @@ object CallHelper {
 
         fun up(pcm: ByteArray) {
             if (!running || pcm.size != Wire.FRAME_BYTES) return
+            val now = System.nanoTime()
             synchronized(upQueue) {
-                upQueue.addLast(pcm)
+                if (upLast != 0L) upGap.add(((now - upLast) / 1_000_000).toInt())
+                upLast = now
+                if (SystemClock.elapsedRealtime() < traceUntil) traced(pcm)
+                upQueue.addLast(Up(now, pcm))
                 while (upQueue.size > UP_QUEUE) { upQueue.removeFirst(); upDropped.incrementAndGet() }
+            }
+        }
+
+        /**
+         * Debug `trace` (latency tests): one arriving frame as `ms:l,l,l,l`, ms since the line's first frame (whose wall
+         * clock starts the line) and the level of each 5 ms quarter in dBFS. Levels only: no sound is written.
+         */
+        private fun traced(pcm: ByteArray) {
+            val wall = System.currentTimeMillis()
+            if (trace.isEmpty()) { traceBase = wall; trace.append(wall) }
+            trace.append(' ').append(wall - traceBase).append(':')
+            val b = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val q = Wire.FRAME / 4
+            for (k in 0 until 4) {
+                var sum = 0.0
+                repeat(q) { val v = b.get().toDouble(); sum += v * v }
+                val db = if (sum == 0.0) -99 else (10 * kotlin.math.log10(sum / q / (32768.0 * 32768.0))).toInt().coerceAtLeast(-99)
+                trace.append(db).append(if (k < 3) "," else "")
             }
         }
 
@@ -514,7 +559,8 @@ object CallHelper {
          * Paced by the call's clock: each blocking write takes the next frame from iBridge, or silence. Frames come over
          * Bluetooth in bursts, so this is a small jitter buffer: after running dry it waits for [upPrime] frames, and
          * when the queue held more than [upSpare] frames beyond the one due for 1 s (clock drift, a burst after a stall)
-         * it drops that many, each at a quiet frame or within half a second. After running dry it trims nothing for 10 s.
+         * it drops that many, each at a quiet frame or within half a second. After running dry it trims nothing for 10 s,
+         * except in this loop's first [upSettle] frames when that is set.
          * The track's own buffer is cut to [trackFrames], so the sound written waits there no longer than that.
          */
         private fun upLoop(t: AudioTrack, g: Int) {
@@ -526,6 +572,7 @@ object CallHelper {
             var excess = 0
             var excessWait = 0
             var holdOff = 0 // frames left before trimming may start again after running dry
+            var voiced = 0 // frames of the iPhone's sound this loop has written
             var written = 0L
             val ts = android.media.AudioTimestamp()
             try {
@@ -534,7 +581,7 @@ object CallHelper {
                 while (live(g) && track === t) {
                     val frame = synchronized(upQueue) {
                         val size = upQueue.size
-                        if (size == 0) { if (primed) holdOff = 500; primed = false; excess = 0 } else if (size >= upPrime) primed = true
+                        if (size == 0) { if (primed) holdOff = if (voiced > upSettle) 500 else 0; primed = false; excess = 0 } else if (size >= upPrime) primed = true
                         if (holdOff > 0) holdOff--
                         lowest = minOf(lowest, size)
                         upDepth.add(size)
@@ -542,12 +589,16 @@ object CallHelper {
                             if (excess == 0 && holdOff == 0 && lowest > upSpare + 1) { excess = lowest - upSpare - 1; excessWait = 0 }
                             n = 0; lowest = Int.MAX_VALUE
                         }
-                        if (excess > 0 && upQueue.size > upSpare + 1 && (quiet(upQueue.first()) || ++excessWait > 25)) {
+                        if (excess > 0 && upQueue.size > upSpare + 1 && (quiet(upQueue.first().pcm) || ++excessWait > 25)) {
                             upQueue.removeFirst(); upDropped.incrementAndGet(); excess--; excessWait = 0
                         }
                         if (primed) upQueue.pollFirst() else null
                     }
-                    if (frame != null) { ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm); up.incrementAndGet() }
+                    if (frame != null) {
+                        voiced++
+                        upWait.add(((System.nanoTime() - frame.at) / 1_000_000).toInt())
+                        ByteBuffer.wrap(frame.pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm); up.incrementAndGet()
+                    }
                     else { pcm.fill(0); silent.incrementAndGet() }
                     mixDtmf(pcm)
                     upLevel.add(pcm)
@@ -580,11 +631,12 @@ object CallHelper {
                 checkRoute(g)
                 enforce()
                 val d = down.getAndSet(0); val u = up.getAndSet(0); val s = silent.getAndSet(0); val x = upDropped.getAndSet(0)
-                val q = upDepth.take(); val tm = trackMs.take()
+                val q = upDepth.take(); val tm = trackMs.take(); val gap = upGap.take(); val wait = upWait.take()
+                synchronized(upQueue) { if (trace.isEmpty()) null else trace.toString().also { trace.setLength(0) } }?.let { Log.i(TAG, "helper: trace $it") }
                 val dl = downLevel.take(); val ul = upLevel.take()
                 val runs = (track?.underrunCount ?: 0).let { total -> (total - underrunsBefore).also { underrunsBefore = total } }
-                Log.i(TAG, "helper: relay route ${track?.routedDevice?.type} down=$d up=$u silent=$s upDropped=$x upQueue=$q trackMs=$tm underruns=$runs level down $dl up $ul")
-                event(JSONObject().put("e", "stats").put("down", d).put("up", u).put("silent", s).put("upDropped", x).put("upQueue", q)
+                Log.i(TAG, "helper: relay route ${track?.routedDevice?.type} down=$d up=$u silent=$s upDropped=$x upQueue=$q upGap=$gap upWait=$wait trackMs=$tm underruns=$runs level down $dl up $ul")
+                event(JSONObject().put("e", "stats").put("down", d).put("up", u).put("silent", s).put("upDropped", x).put("upQueue", q).put("upGap", gap).put("upWait", wait)
                     .put("track", tm).put("underruns", runs))
             }
         }
