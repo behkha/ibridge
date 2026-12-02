@@ -74,6 +74,10 @@ public final class CallAudioProbe {
             case "listen": listen(arg(args, 1, 600), arg(args, 2, 15)); break;
             case "uplink": uplink(arg(args, 1, 600), arg(args, 2, 15)); break;
             case "route": route(arg(args, 1, 600), arg(args, 2, 15)); break;
+            case "inject": Inject.run(arg(args, 1, 600), arg(args, 2, 12), args.length > 3 ? args[3] : "ABCDE"); break;
+            case "record": Inject.record(arg(args, 1, 600), arg(args, 2, 90), false); break;
+            case "tap": Inject.record(arg(args, 1, 600), arg(args, 2, 90), true); break;
+            case "mic": Inject.mic(arg(args, 1, 30)); break;
             case "stop":
                 Runtime.getRuntime().exec(new String[] {"pkill", "-f", "app.ibridge.probe.CallAudioProbe run"}).waitFor();
                 log("armed/running probes killed"); break;
@@ -333,13 +337,14 @@ public final class CallAudioProbe {
         try {
             Process pr = Runtime.getRuntime().exec(new String[] {"dumpsys", "telephony.registry"});
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(pr.getInputStream()));
-            String line, found = "?";
+            String line;
+            StringBuilder found = new StringBuilder();      // every SIM's state: the call may be on the second one
             while ((line = r.readLine()) != null) {
                 int i = line.indexOf("mPreciseCallState=");
-                if (i >= 0) { found = line.substring(i + 18, Math.min(line.length(), i + 90)); break; }
+                if (i >= 0) found.append(found.length() == 0 ? "" : " | ").append(line, i + 18, Math.min(line.length(), i + 90));
             }
             pr.destroy();
-            return found;
+            return found.length() == 0 ? "?" : found.toString();
         } catch (IOException e) { return "error " + e; }
     }
 
@@ -663,5 +668,294 @@ public final class CallAudioProbe {
     static void log(String fmt, Object... args) {
         System.out.printf(Locale.US, "%6d  %s%n", SystemClock.elapsedRealtime() % 1_000_000, String.format(Locale.US, fmt, args));
         System.out.flush();
+    }
+
+    // ---- inject / record: which uplink setup sounds right at the far phone (2026-12-02, Redmi Note 13) ----
+
+    /**
+     * inject W P [phases]  phone under test, mic muted + REDIRECT as iBridge does: each phase opens its own track and plays
+     *     a 600 Hz tone, 800 ms on / 200 ms off, for P s. Each onset is logged with the wall-clock ms it was written and
+     *     when the track says it plays; AudioFlinger's Telephony Tx threads are read before and after each phase.
+     *     A call assistant 16 kHz mono, 1-frame buffer, routed to Telephony Tx (iBridge on HyperOS today)
+     *     B as A with a 5-frame buffer          C as A at 48 kHz stereo (the in-call-music output's own format)
+     *     D USAGE_ASSISTANT routed to Telephony Tx (not a MUSIC stream)   E as A, no preferred device (the control)
+     *     F as A at 8 kHz                       G as A with a 3-frame buffer
+     *     H as A in IN_CALL, no REDIRECT        I as D at 48 kHz stereo
+     *     J, K as A with a 2- and 4-frame buffer
+     * HyperOS's HAL takes REDIRECT for call screening: the call's uplink and downlink move to its proxy device, whose
+     * playback side is the plain `voice_tx` output (D, I); A–C, F–H mix in through the in-call-music output.
+     * tap W S  the call's own uplink to DIR/uplink.pcm and DIR/upclock.txt (where this phone's sound enters the call).
+     * record W S  far phone: S s of the call's downlink to DIR/downlink.pcm, and DIR/clock.txt (frames read, frame, wall ms).
+     * The far phone's file holds only what the tested phone sent: tell the other party, delete it after.
+     */
+    static final class Inject {
+        static final int TONE = 600;
+        static final int USAGE_ASSISTANT = 16;
+        static final long WALL0 = System.currentTimeMillis(), NANO0 = System.nanoTime();
+
+        /** DIR/speech.pcm (16 kHz mono s16le) when present: 16 kHz phases play it in a loop instead of the tone, since a
+         *  steady tone is taken for background noise by the call's codec (it sends comfort noise instead). */
+        static final short[] SPEECH = loadSpeech();
+
+        static short[] loadSpeech() {
+            try {
+                byte[] b = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(DIR + "/speech.pcm"));
+                short[] v = new short[b.length / 2];
+                java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(v);
+                return v.length > RATE ? v : null;
+            } catch (Throwable e) { return null; }
+        }
+
+        static double wall() { return WALL0 + (System.nanoTime() - NANO0) / 1e6; }
+
+        static final class Spec {
+            final char name; final int usage, rate, channels, frames20; final boolean tx, inCall; final String what;
+            Spec(char n, int u, int r, int c, int f, boolean t, String w) { this(n, u, r, c, f, t, false, w); }
+            Spec(char n, int u, int r, int c, int f, boolean t, boolean i, String w) { name = n; usage = u; rate = r; channels = c; frames20 = f; tx = t; inCall = i; what = w; }
+        }
+
+        static Spec spec(char p) {
+            switch (p) {
+                case 'A': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 1, true, "call assistant 16k mono, 1 frame, Telephony Tx");
+                case 'B': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 5, true, "call assistant 16k mono, 5 frames, Telephony Tx");
+                case 'C': return new Spec(p, USAGE_CALL_ASSISTANT, 48000, 2, 1, true, "call assistant 48k stereo, 1 frame, Telephony Tx");
+                case 'D': return new Spec(p, USAGE_ASSISTANT, 16000, 1, 1, true, "assistant 16k mono, 1 frame, Telephony Tx");
+                case 'E': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 1, false, "call assistant 16k mono, 1 frame, no preferred device");
+                case 'F': return new Spec(p, USAGE_CALL_ASSISTANT, 8000, 1, 1, true, "call assistant 8k mono, 1 frame, Telephony Tx");
+                case 'G': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 3, true, "call assistant 16k mono, 3 frames, Telephony Tx");
+                case 'J': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 2, true, "call assistant 16k mono, 2 frames, Telephony Tx");
+                case 'K': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 4, true, "call assistant 16k mono, 4 frames, Telephony Tx");
+                case 'H': return new Spec(p, USAGE_CALL_ASSISTANT, 16000, 1, 1, true, true, "as A in IN_CALL (no REDIRECT)");
+                case 'I': return new Spec(p, USAGE_ASSISTANT, 48000, 2, 1, true, "assistant 48k stereo, 1 frame, Telephony Tx");
+                default: return null;
+            }
+        }
+
+        static AudioDeviceInfo telephonyTx() throws Exception {
+            for (AudioDeviceInfo d : (AudioDeviceInfo[]) android.media.AudioManager.class.getMethod("getDevicesStatic", int.class)
+                    .invoke(null, android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                if (d.getType() == AudioDeviceInfo.TYPE_TELEPHONY) return d;
+            }
+            return null;
+        }
+
+        static AudioTrack track(Spec s, AudioDeviceInfo tx, boolean redirect) throws Exception {
+            AudioAttributes.Builder a = new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH);
+            if (s.usage == USAGE_CALL_ASSISTANT) AudioAttributes.Builder.class.getMethod("setSystemUsage", int.class).invoke(a, s.usage);
+            else a.setUsage(s.usage);
+            AudioFormat f = new AudioFormat.Builder().setSampleRate(s.rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(s.channels == 2 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO).build();
+            AudioTrack.Builder b = new AudioTrack.Builder().setAudioAttributes(a.build()).setAudioFormat(f)
+                    .setBufferSizeInBytes(s.rate / 50 * 2 * s.channels * 8).setTransferMode(AudioTrack.MODE_STREAM);
+            if (redirect) AudioTrack.Builder.class.getMethod("setCallRedirectionMode", int.class).invoke(b, CALL_REDIRECT_PSTN);
+            AudioTrack t = b.build();
+            if (t.getState() != AudioTrack.STATE_INITIALIZED) { t.release(); throw new IllegalStateException("track not initialized"); }
+            if (s.tx && tx != null) log("  preferred Telephony Tx: %s", t.setPreferredDevice(tx));
+            log("  buffer %d of %d frames, hidden latency %s", t.setBufferSizeInFrames(s.rate / 50 * s.frames20), t.getBufferCapacityInFrames(), hiddenLatency(t));
+            return t;
+        }
+
+        static void run(int waitSec, int phaseSec, String phases) throws Exception {
+            Runtime.getRuntime().addShutdownHook(new Thread(CallAudioProbe::restore));
+            Thread.setDefaultUncaughtExceptionHandler((th, e) -> { log("crash in %s: %s", th.getName(), e); restore(); System.exit(1); });
+            AudioDeviceInfo tx = telephonyTx();
+            log("Telephony Tx: %s; wall clock %.0f", tx == null ? "none" : tx.getId(), wall());
+            if (!waitActive(waitSec)) return;
+            micWasMuted = Boolean.TRUE.equals(call("isMicrophoneMuted"));
+            setMicMute(true);
+            takeMode(MODE_CALL_REDIRECT);
+            try {
+                for (char p : phases.toCharArray()) {
+                    Spec s = spec(p);
+                    if (s == null) continue;
+                    if (!preciseState().contains("Foreground call state: 1,")) { log("call ended"); break; }
+                    if (s.inCall) giveBackMode(); else if (!modeTaken) takeMode(MODE_CALL_REDIRECT);
+                    log("---- phase %c: %s (mode %d)", p, s.what, mode());
+                    AudioTrack t;
+                    try { t = track(s, tx, true); }
+                    catch (Throwable e) {
+                        log("  with call redirection refused (%s); without", cause(e));
+                        try { t = track(s, tx, false); } catch (Throwable e2) { log("  refused: %s", cause(e2)); continue; }
+                    }
+                    java.util.Map<String, long[]> before = threads();
+                    play(s, t, phaseSec);
+                    java.util.Map<String, long[]> after = threads();
+                    for (String k : after.keySet()) {
+                        long[] a = after.get(k), b = before.get(k);
+                        if (b == null) continue;
+                        if (a[0] - b[0] == 0) continue;
+                        log("  %c thread %s: %.1f writes/s, throttled %.0f ms/s, %.0f frames/s written", p, k,
+                                (a[0] - b[0]) / (double) phaseSec, (a[1] - b[1]) / (double) phaseSec, (a[2] - b[2]) / (double) phaseSec);
+                    }
+                    try { t.pause(); t.flush(); } catch (Throwable ignored) { }
+                    t.release();
+                    SystemClock.sleep(1000);
+                }
+            } finally {
+                restore();
+            }
+            log("inject done");
+        }
+
+        static boolean waitActive(int waitSec) {
+            long deadline = SystemClock.elapsedRealtime() + waitSec * 1000L;
+            log("waiting up to %d s for an ACTIVE call", waitSec);
+            while (!preciseState().contains("Foreground call state: 1,")) {
+                if (SystemClock.elapsedRealtime() > deadline) { log("no call came; stopping"); return false; }
+                SystemClock.sleep(200);
+            }
+            log("call ACTIVE at wall %.0f", wall());
+            return true;
+        }
+
+        static void play(Spec s, AudioTrack t, int sec) {
+            int frame = s.rate / 50;
+            short[] buf = new short[frame * s.channels];
+            long n = 0, written = 0;
+            AudioTimestamp ts = new AudioTimestamp();
+            long end = SystemClock.elapsedRealtime() + sec * 1000L, nextLog = SystemClock.elapsedRealtime() + 1000;
+            int writes = 0, under0 = t.getUnderrunCount();
+            double wMin = 1e9, wMax = 0, wSum = 0, aMin = 1e9, aMax = -1e9, aSum = 0;
+            int aN = 0;
+            t.play();
+            while (SystemClock.elapsedRealtime() < end && !stop) {
+                boolean talk = SPEECH != null && s.rate == RATE;
+                boolean onset = talk ? n % SPEECH.length < frame : n % s.rate == 0;
+                for (int i = 0; i < frame; i++, n++) {
+                    boolean on = n % s.rate < s.rate * 8L / 10;
+                    short v = talk ? SPEECH[(int) (n % SPEECH.length)] : on ? (short) (8000 * Math.sin(2 * Math.PI * TONE * n / s.rate)) : 0;
+                    for (int c = 0; c < s.channels; c++) buf[i * s.channels + c] = v;
+                }
+                double now = wall();
+                if (onset) {
+                    double ahead = -1;
+                    if (t.getTimestamp(ts)) ahead = (written - ts.framePosition) * 1000.0 / s.rate - (System.nanoTime() - ts.nanoTime) / 1e6;
+                    log("  onset %c wrote %.1f plays %.1f", s.name, now, ahead < 0 ? -1 : now + ahead);
+                }
+                int w = t.write(buf, 0, buf.length);
+                double took = wall() - now;
+                if (w < 0) { log("  write error %d", w); return; }
+                written += w / s.channels;
+                writes++; wSum += took; wMin = Math.min(wMin, took); wMax = Math.max(wMax, took);
+                if (t.getTimestamp(ts)) {
+                    double ahead = (written - ts.framePosition) * 1000.0 / s.rate - (System.nanoTime() - ts.nanoTime) / 1e6;
+                    aN++; aSum += ahead; aMin = Math.min(aMin, ahead); aMax = Math.max(aMax, ahead);
+                }
+                if (SystemClock.elapsedRealtime() >= nextLog) {
+                    nextLog += 1000;
+                    int u = t.getUnderrunCount();
+                    log("  %c writes %d block ms %.1f/%.1f/%.1f ahead ms %s underruns %d routed %s", s.name, writes, wMin, wSum / writes, wMax,
+                            aN == 0 ? "?" : String.format(Locale.US, "%.0f/%.0f/%.0f", aMin, aSum / aN, aMax), u - under0, dev(t.getRoutedDevice()));
+                    under0 = u; writes = 0; wMin = 1e9; wMax = 0; wSum = 0; aMin = 1e9; aMax = -1e9; aSum = 0; aN = 0;
+                }
+            }
+        }
+
+        /** AudioFlinger's Telephony Tx output threads: name/handle → total writes, throttle ms, frames written. */
+        static java.util.Map<String, long[]> threads() {
+            java.util.Map<String, long[]> m = new java.util.LinkedHashMap<>();
+            try {
+                Process pr = Runtime.getRuntime().exec(new String[] {"dumpsys", "media.audio_flinger"});
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(pr.getInputStream()));
+                String line, name = null;
+                boolean tx = false;
+                long writes = 0, throttle = 0, frames = 0;
+                while ((line = r.readLine()) != null) {
+                    String l = line.trim();
+                    if (line.startsWith("Output thread")) {
+                        if (name != null && tx) m.put(name, new long[] {writes, throttle, frames});
+                        int i = line.indexOf("name ");
+                        name = i < 0 ? line : line.substring(i + 5, line.indexOf(',', i));
+                        tx = false; writes = 0; throttle = 0; frames = 0;
+                    } else if (name != null) {
+                        if (l.startsWith("Output devices:") && l.contains("TELEPHONY_TX")) tx = true;
+                        else if (l.startsWith("Total writes:")) writes = Long.parseLong(l.substring(13).trim());
+                        else if (l.startsWith("Thread throttle time (msecs):")) throttle = Long.parseLong(l.substring(29).trim());
+                        else if (l.startsWith("Frames written:")) frames = Long.parseLong(l.substring(15).trim());
+                        else if (l.startsWith("AudioStreamOut:") && tx) name = name.replaceAll(" .*", "") + " " + l.replaceAll(".*\\(", "(");
+                    }
+                }
+                if (name != null && tx) m.put(name, new long[] {writes, throttle, frames});
+                pr.destroy();
+            } catch (Throwable e) { log("dumpsys: %s", cause(e)); }
+            return m;
+        }
+
+        /** [uplink]: the call's own uplink (what this phone sends: mic or injected sound) to uplink.pcm / upclock.txt. */
+        static void record(int waitSec, int sec, boolean uplink) throws Exception {
+            log("wall clock %.0f", wall());
+            if (!waitActive(waitSec)) return;
+            AudioRecord r = uplink ? uplinkRecord() : downlinkRecord();
+            new java.io.File(DIR).mkdirs();
+            FileOutputStream out = new FileOutputStream(DIR + (uplink ? "/uplink.pcm" : "/downlink.pcm"));
+            java.io.PrintWriter clock = new java.io.PrintWriter(DIR + (uplink ? "/upclock.txt" : "/clock.txt"));
+            short[] buf = new short[FRAME];
+            byte[] bytes = new byte[FRAME * 2];
+            long read = 0, nextClock = 0;
+            AudioTimestamp ts = new AudioTimestamp();
+            long end = SystemClock.elapsedRealtime() + sec * 1000L;
+            r.startRecording();
+            try {
+                while (SystemClock.elapsedRealtime() < end) {
+                    int n = r.read(buf, 0, FRAME);
+                    if (n < 0) { log("read error %d", n); break; }
+                    for (int i = 0; i < n; i++) { bytes[2 * i] = (byte) buf[i]; bytes[2 * i + 1] = (byte) (buf[i] >> 8); }
+                    out.write(bytes, 0, n * 2);
+                    read += n;
+                    if (read >= nextClock && r.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                        clock.printf(Locale.US, "%d %d %.1f%n", read, ts.framePosition, wall() - (System.nanoTime() - ts.nanoTime) / 1e6);
+                        nextClock = read + RATE / 2;
+                    }
+                    if (read % (RATE * 5) < FRAME) {
+                        log("recorded %d s, %.0f dBFS", read / RATE, dbfs(buf, n));
+                        if (mode() == MODE_NORMAL) { log("call ended"); break; }
+                    }
+                }
+            } finally {
+                clock.close(); out.close();
+                try { r.stop(); } catch (Throwable ignored) { }
+                r.release();
+            }
+            log("record done: %s/%s (16 kHz mono s16le)", DIR, uplink ? "uplink.pcm, upclock.txt" : "downlink.pcm, clock.txt");
+        }
+
+        /** mic S: S s of this phone's own microphone at once (no call) to DIR/mic.pcm and DIR/micclock.txt: when a sound
+         *  played near the phones arrives, to take the player's and the air's delay out of the call measurements. */
+        static void mic(int sec) throws Exception {
+            AudioRecord r = new AudioRecord.Builder().setAudioSource(android.media.MediaRecorder.AudioSource.UNPROCESSED)
+                    .setAudioFormat(format(AudioFormat.CHANNEL_IN_MONO)).setBufferSizeInBytes(FRAME * 2 * 4).build();
+            new java.io.File(DIR).mkdirs();
+            FileOutputStream out = new FileOutputStream(DIR + "/mic.pcm");
+            java.io.PrintWriter clock = new java.io.PrintWriter(DIR + "/micclock.txt");
+            short[] buf = new short[FRAME];
+            byte[] bytes = new byte[FRAME * 2];
+            long read = 0, nextClock = 0;
+            AudioTimestamp ts = new AudioTimestamp();
+            r.startRecording();
+            log("mic recording, wall %.0f", wall());
+            while (read < (long) sec * RATE) {
+                int n = r.read(buf, 0, FRAME);
+                if (n < 0) break;
+                for (int i = 0; i < n; i++) { bytes[2 * i] = (byte) buf[i]; bytes[2 * i + 1] = (byte) (buf[i] >> 8); }
+                out.write(bytes, 0, n * 2);
+                read += n;
+                if (read >= nextClock && r.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                    clock.printf(Locale.US, "%d %d %.1f%n", read, ts.framePosition, wall() - (System.nanoTime() - ts.nanoTime) / 1e6);
+                    nextClock = read + RATE / 2;
+                }
+            }
+            clock.close(); out.close(); r.stop(); r.release();
+            log("mic done");
+        }
+
+        static AudioRecord uplinkRecord() throws Exception {
+            AudioAttributes.Builder a = new AudioAttributes.Builder();
+            AudioAttributes.Builder.class.getMethod("setInternalCapturePreset", int.class).invoke(a, SOURCE_VOICE_UPLINK);
+            AudioRecord.Builder b = new AudioRecord.Builder().setAudioFormat(format(AudioFormat.CHANNEL_IN_MONO)).setBufferSizeInBytes(FRAME * 2 * 4);
+            AudioRecord.Builder.class.getMethod("setAudioAttributes", AudioAttributes.class).invoke(b, a.build());
+            AudioRecord rec = b.build();
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) { rec.release(); throw new IllegalStateException("uplink record not initialized"); }
+            return rec;
+        }
     }
 }

@@ -86,3 +86,45 @@ missing.
 - An app update can stay on the old helper until it dies when the update lands before Wi-Fi is reported (seen twice
   while installing builds; users rarely update; 2×2).
 - The first call after each helper start loses about a second of the iPhone's voice while the track is reopened (3×1).
+
+## 5. "Unclear and lagging" at the far side (2026-12-02, measured)
+Callers said Behzad's voice (iPhone → Redmi → caller) was unclear and late; the relay counters were healthy. Method: the
+Galaxy (adb, USB kept in: an unplug kills shell processes there) answers and records its downlink (`tools/call-audio-probe`
+`record`), the Redmi dials it; wall clocks of Mac and phones are aligned over adb to <1 ms. Signal: a 13.8 s TTS clip,
+either injected by the probe (`inject`, playing DIR/speech.pcm) or played by the Mac's speaker into a phone's mic;
+`speech.py`-style analysis aligns the far copy by cross-correlation and compares 20 ms frames (lost = 15 dB under).
+- **Tones are no test of clarity.** A steady 600 Hz tone came back in 40 ms bursts every ~160–200 ms: the call codec
+  takes a stationary tone for background noise and sends comfort noise (SID updates). Two calls contradicted each other
+  (one setup 23 % missing in one, all setups ~60 % in the next). Tone onsets are still fine for delay.
+- **The Redmi's injection path is not the cause.** Same clip injected: Redmi as iBridge does it (call assistant 16 kHz,
+  1-frame buffer, Telephony Tx, REDIRECT) lost 5–6 % of frames, log-spectral distance 8 dB; the Galaxy's own path (Galaxy
+  injecting, Redmi recording) lost 4–5 %, 9 dB. Bigger buffers (3, 5 frames), 48 kHz stereo, 8 kHz and IN_CALL were not
+  measurably different. During a live call the in-call-music output keeps real time (50.3 writes/s, no throttling); the
+  `throttle`/`localSR 76700` seen in idle dumps come from tracks played outside calls.
+- **HyperOS's HAL treats REDIRECT as call screening** (`AudioVoice: SetMode: call screen device switch called: 4`): the
+  call's own uplink/downlink move to the RT proxy (`PAL_DEVICE_IN/OUT_PROXY`), and the plain `voice_tx` output feeds it.
+  That path (USAGE_ASSISTANT to Telephony Tx) ran at only 72 % of real time (35.8 writes/s): unusable. In-call music
+  (stream type 7) is mixed on top and works. A `VOICE_UPLINK` capture reads digital silence in this mode.
+- **The calls are narrowband.** Far side: 4–7 kHz at −53 dB against −21 dB in the source, both directions. The Redmi
+  logs `isVoiceOverCellularImsEnabled=false`: its calls go over the circuit-switched network (AMR-NB), not VoLTE.
+- **Delay, mouth to far ear** (Mac speaker → phone mic measured at 240 ms by the Redmi's own mic, then subtracted):
+  plain Redmi call ≈ 245 ms; through iBridge ≈ 570 ms (two calls, 0.78–0.85 s from the Mac against 0.47–0.50 s plain).
+  iBridge adds ≈ 325 ms:
+
+| Stage (iPhone → caller, on the Redmi) | ms |
+| --- | --- |
+| iPhone input + voice processing, 20 ms frame, mic ring 7, resample, Opus, send ~3 | ~110 (logged ~30) |
+| BLE (15 ms interval) | ~8 |
+| Android decode | 6 |
+| helper jitter queue: 4–5 frames for 10 s after every link stall, else 2 | 40–100, ~65 avg |
+| track (one frame) + HAL in-call-music mixing, beyond the mic path | ~140 (track 74) |
+| network + far phone (same as a plain call) | ~245 |
+  The helper → far ear part (~385 ms) is the probe's steady-state injection (311 ms after the track's own 74). Error
+  ±40 ms per stage. The November "~150 ms" for the Galaxy was a sum of logged stages, not mouth-to-ear: it left out the
+  iPhone's input and everything after AudioFlinger, so the two phones are not known to differ by much; only the queue
+  depth (Redmi avg 3–5 frames after stalls, Galaxy ~1.9) is shown to be Redmi-specific (~25 ms on average).
+- **Not causes:** clipping (real-voice peaks at the helper −6 to −14 dBFS; tones went in at −12 and arrived at −13), mic
+  mute (the voice is mixed after it), AudioFlinger underruns (0).
+- Prior art compared: nectarlink (same track, 80 ms buffer, non-blocking writes), Mika (24 kHz, start threshold 20 ms,
+  rebuilds a stalled track), AgentCall (48 kHz stereo into `incall_music_uplink` on Qualcomm), gsm2sip#32 (a Redmi's
+  `voice_tx` path opens AFE proxy playback that goes nowhere). None reports a quality fix for this path.
