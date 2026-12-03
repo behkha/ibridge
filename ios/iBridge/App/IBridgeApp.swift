@@ -6,6 +6,8 @@ struct IBridgeApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store: Store
     @State private var central: Central?
+    @State private var lock: AppLock
+    @Environment(\.scenePhase) private var scenePhase
     private let firstTab: Int
 
     init() {
@@ -13,6 +15,10 @@ struct IBridgeApp: App {
         let demo = Demo.scenario()
         if let demo { Demo.apply(demo, to: store) } else { store.load() }
         _store = State(initialValue: store)
+        let lock = AppLock(store: store, demo: demo != nil)
+        if demo?.name == "lock" { lock.demoCover() }
+        _lock = State(initialValue: lock)
+        AppDelegate.store = store
         firstTab = demo?.tab ?? 0
         RootView.styleTabBar()
         if demo == nil {
@@ -26,9 +32,12 @@ struct IBridgeApp: App {
         WindowGroup {
             RootView(tab: firstTab)
                 .environment(store)
+                .environment(lock)
                 .environment(\.central, central)
+                .overlay { if lock.covered { LockCover(lock: lock) } }
                 .preferredColorScheme(.light)
         }
+        .onChange(of: scenePhase, initial: true) { _, p in lock.phase(p) }
     }
 }
 
@@ -43,9 +52,11 @@ extension EnvironmentValues {
     }
 }
 
-/// Notification actions on an incoming call: Decline, or Text back.
+/// Notification actions: on an incoming call Decline or Text back; on a text Reply, Call back or Mark as read (a tap opens
+/// the chat); on a missed call Call back or Text back. None waits for the Face ID lock.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     @MainActor static var central: Central?
+    @MainActor static var store: Store?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -60,20 +71,66 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        guard let call = info["call"] as? String else { return }
-        let addr = info["addr"] as? String ?? ""
-        await MainActor.run {
-            switch response.actionIdentifier {
-            case "decline":
-                Self.central?.declineCall(call)
-            case "reply":
-                if let text = (response as? UNTextInputNotificationResponse)?.userText, !text.isEmpty, !addr.isEmpty {
+        let content = response.notification.request.content
+        let info = content.userInfo
+        let action = response.actionIdentifier
+        let raw = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+        let typed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let call = info["call"] as? String {
+            let addr = info["addr"] as? String ?? ""
+            await MainActor.run {
+                switch action {
+                case "decline":
                     Self.central?.declineCall(call)
-                    Self.central?.sendText(to: addr, body: text)
+                case "reply":
+                    if !raw.isEmpty, !addr.isEmpty {
+                        Self.central?.declineCall(call)
+                        Self.central?.sendText(to: addr, body: raw)
+                    }
+                default: break
                 }
+            }
+            return
+        }
+        guard let addr = info["addr"] as? String, !addr.isEmpty else { return }
+        let sim = (info["sim"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+        let thread = info["thread"] as? String
+        let isText = content.categoryIdentifier.hasPrefix(Notify.textCategory)
+        await MainActor.run {
+            switch action {
+            case "text.reply", "missed.text":
+                guard !typed.isEmpty else { return }
+                Self.central?.sendText(to: addr, body: typed, sim: sim) // through the outbox: waits there while out of reach
+                if let thread { Self.store?.markRead(thread: thread) }
+                Self.holdForLink()
+            case "text.read":
+                if let thread { Self.store?.markRead(thread: thread) }
+                Self.holdForLink()
+            case "callback":
+                Self.callBack(addr, sim: sim)
+            case UNNotificationDefaultActionIdentifier:
+                Self.store?.request = isText ? .chat(addr) : .calls
             default: break
             }
         }
+    }
+
+    /// A few seconds of background time, so what an action queued leaves over Bluetooth before iOS suspends the app.
+    @MainActor private static func holdForLink() {
+        let app = UIApplication.shared
+        let id = app.beginBackgroundTask(expirationHandler: nil) // iOS gives ~30 s; 5 are used
+        guard id != .invalid else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { MainActor.assumeIsolated { app.endBackgroundTask(id) } }
+    }
+
+    /// The app has just come to the front: the link may need a moment. Waits up to 10 s, then says why there is no call.
+    @MainActor private static func callBack(_ addr: String, sim: Int?, tries: Int = 20) {
+        guard let store, let central else { return }
+        if store.canCall { central.calls.dial(addr, sim: sim); return }
+        guard tries > 0, store.callsReady else {
+            store.alert = String(localized: "Couldn’t call. \(Fmt.isolate(store.peerName)) is out of reach.")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { callBack(addr, sim: sim, tries: tries - 1) } }
     }
 }

@@ -890,6 +890,176 @@
           }
         }
       }
+    },
+    "Reply": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پاسخ"
+          }
+        }
+      }
+    },
+    "Mark as read": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خوانده شد"
+          }
+        }
+      }
+    },
+    "Clear": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پاک کردن"
+          }
+        }
+      }
+    },
+    "Lock with Face ID": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قفل با Face ID"
+          }
+        }
+      }
+    },
+    "Lock with Touch ID": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قفل با Touch ID"
+          }
+        }
+      }
+    },
+    "Lock with passcode": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قفل با رمز"
+          }
+        }
+      }
+    },
+    "Unlock with Face ID": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن با Face ID"
+          }
+        }
+      }
+    },
+    "Unlock with Touch ID": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن با Touch ID"
+          }
+        }
+      }
+    },
+    "Unlock": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن"
+          }
+        }
+      }
+    },
+    "Unlock iBridge": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن iBridge"
+          }
+        }
+      }
+    },
+    "Lock iBridge": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قفل کردن iBridge"
+          }
+        }
+      }
+    },
+    "iBridge is locked": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iBridge قفل است"
+          }
+        }
+      }
+    },
+    "Dictate": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیکته"
+          }
+        }
+      }
+    },
+    "Stop dictation": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقف دیکته"
+          }
+        }
+      }
+    },
+    "Newest texts": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جدیدترین پیام‌ها"
+          }
+        }
+      }
+    },
+    "%lld new": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld تازه"
+          }
+        }
+      }
+    },
+    "Couldn’t call. %@ is out of reach.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس برقرار نشد. %@ دور از دسترس است."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MessagesView: View {
     @Environment(Store.self) private var store
+    @Environment(\.central) private var central
     var onPill: () -> Void
     @State private var query = ""
     @State private var path: [Route] = []
@@ -37,7 +38,18 @@ struct MessagesView: View {
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                 Button { store.togglePin(chat: row.addr) } label: { pin }.tint(Palette.accent)
                             }
-                            .contextMenu { Button { store.togglePin(chat: row.addr) } label: { pin } }
+                            // Only while Android relays calls and is in reach; a sender without a number can't be called.
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                if callable(row) {
+                                    Button { central?.calls.dial(row.addr) } label: { Label("Call", systemImage: "phone.fill") }.tint(Palette.call)
+                                }
+                            }
+                            .contextMenu {
+                                Button { store.togglePin(chat: row.addr) } label: { pin }
+                                if callable(row) {
+                                    Button { central?.calls.dial(row.addr) } label: { Label("Call", systemImage: "phone") }
+                                }
+                            }
                     }
                 }
                 .listStyle(.plain)
@@ -52,6 +64,15 @@ struct MessagesView: View {
         .onAppear {
             if let t = store.demoThread, path.isEmpty, let row = store.threads.first(where: { $0.id == t }) { path = [.chat(Chat(thread: t, addr: row.addr))] }
         }
+        .onChange(of: store.request, initial: true) { _, r in
+            guard case .chat(let addr)? = r else { return }
+            store.request = nil
+            path = [.chat(Chat(thread: store.threadID(for: addr), addr: addr))]
+        }
+    }
+
+    private func callable(_ row: ThreadRow) -> Bool {
+        store.canCall && row.addr.filter(\.isNumber).count >= 3
     }
 }
 
@@ -108,6 +129,10 @@ struct ConversationView: View {
     var chat: Chat
     /// The pin the bar shows, newest first.
     @State private var pinShown = 0
+    /// The newest text is on screen (a sentinel under it is), so a new one scrolls into view.
+    @State private var atBottom = true
+    /// Incoming texts that arrived while scrolled up: the jump button's badge.
+    @State private var unseen = 0
 
     var body: some View {
         // A "to:" thread holds only queued texts: once Android's copy arrives, the number's real thread takes over.
@@ -155,12 +180,41 @@ struct ConversationView: View {
                             }
                             .id(m.id)
                         }
+                        // iOS 17 has no scroll geometry to read: a lazy stack shows this only while the bottom is on screen.
+                        Color.clear.frame(height: 1).id(Self.bottom)
+                            .onAppear { atBottom = true; unseen = 0 }
+                            .onDisappear { atBottom = false }
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                 }
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: items.last?.id) { proxy.scrollTo(items.last?.id, anchor: .bottom) }
+                .onChange(of: items.last?.id) { old, _ in
+                    // Follow a new text only when already at the bottom or when it is one sent from here; otherwise count it.
+                    let start = old.flatMap { o in items.firstIndex { $0.id == o } }.map { $0 + 1 } ?? items.count
+                    let fresh = items[min(start, items.count)...]
+                    if atBottom || items.last?.incoming == false {
+                        proxy.scrollTo(items.last?.id, anchor: .bottom)
+                    } else {
+                        unseen += fresh.filter(\.incoming).count
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !atBottom {
+                        JumpButton(count: unseen) { withAnimation { proxy.scrollTo(Self.bottom, anchor: .bottom) } }
+                            .padding(.trailing, 16).padding(.bottom, 12)
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: atBottom)
+                .onAppear {
+                    guard let n = store.demoJump, let first = items.first?.id else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1))
+                        proxy.scrollTo(first, anchor: .top)
+                        unseen = n
+                    }
+                }
             }
             Composer(addr: addr, sim: sim, showSim: sims > 1)
         }
@@ -184,6 +238,7 @@ struct ConversationView: View {
         .onChange(of: thread) { seen(thread) }
         .onChange(of: items.last?.id) { seen(thread) }
         .onChange(of: scenePhase) { seen(thread) }
+        .onChange(of: store.locked) { seen(thread) }
         .onDisappear { if store.openThread == thread { store.openThread = nil } }
     }
 
@@ -206,9 +261,12 @@ struct ConversationView: View {
     }
 
     private func seen(_ thread: String?) {
-        store.openThread = scenePhase == .active ? thread : nil
-        if scenePhase == .active, let thread { store.markRead(thread: thread) }
+        let looking = scenePhase == .active && !store.locked // behind the lock cover nothing is read
+        store.openThread = looking ? thread : nil
+        if looking, let thread { store.markRead(thread: thread) }
     }
+
+    private static let bottom = "bottom"
 
     /// Same direction, same day, under 10 minutes apart: one group, one time label.
     static func sameGroup(_ a: SMS, _ b: SMS) -> Bool {
@@ -260,6 +318,8 @@ private struct Composer: View {
     var sim: Int?
     var showSim: Bool
     @State private var draft = ""
+    @State private var dictation = Dictation()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let live = store.peer != nil // while out of reach, texts wait in the outbox
@@ -270,13 +330,30 @@ private struct Composer: View {
             if showSim, let sim { return String(localized: "Text from SIM \(Fmt.digits(String(sim)))") }
             return String(localized: "Text")
         }()
+        // While the field is empty, and while listening (the words fill it); never during a call.
+        let mic = (empty || dictation.running) && !store.inCall && (dictation.available || store.isDemo)
         HStack(spacing: 8) {
-            TextField(placeholder, text: $draft, axis: .vertical)
-                .font(.app(Font.isPersian ? 16 : 17)).lineLimit(1...5)
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .frame(minHeight: 36)
-                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Palette.separator))
+            HStack(alignment: .bottom, spacing: 0) {
+                TextField(placeholder, text: $draft, axis: .vertical)
+                    .font(.app(Font.isPersian ? 16 : 17)).lineLimit(1...5)
+                    .padding(.leading, 14).padding(.trailing, mic ? 2 : 14).padding(.vertical, 7)
+                if mic {
+                    Button { toggleDictation() } label: {
+                        Image(systemName: dictation.running ? "mic.fill" : "mic")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(dictation.running ? Palette.accent : Palette.secondary)
+                            .frame(width: 34, height: 36)
+                            .contentShape(Rectangle().inset(by: -4))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 2)
+                    .accessibilityLabel(dictation.running ? "Stop dictation" : "Dictate")
+                }
+            }
+            .frame(minHeight: 36)
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(dictation.running ? Palette.accent : Palette.separator))
             Button {
+                dictation.stop()
                 central?.sendText(to: addr, body: draft, sim: sim) // reply on the SIM the conversation uses
                 draft = ""
             } label: {
@@ -291,6 +368,46 @@ private struct Composer: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Color.white)
         .overlay(alignment: .top) { Rectangle().fill(Palette.separator).frame(height: 1) }
+        .onAppear {
+            if let words = store.demoDictation { draft = words; dictation.demo() }
+        }
+        .onDisappear { dictation.stop() }
+        .onChange(of: scenePhase) { _, p in if p != .active { dictation.stop() } }
+        .onChange(of: store.inCall) { _, call in if call { dictation.stop(releaseAudio: false) } } // the call owns the audio now
+    }
+
+    private func toggleDictation() {
+        if dictation.running { dictation.stop(); return }
+        guard !store.inCall else { return }
+        let before = draft
+        dictation.start { words in draft = before.isEmpty ? words : before + " " + words }
+    }
+}
+
+/// Bottom-trailing in a conversation while the newest text is off screen; the badge counts texts that came meanwhile.
+private struct JumpButton: View {
+    var count: Int
+    var tap: () -> Void
+
+    var body: some View {
+        Button(action: tap) {
+            Image(systemName: "arrow.down").font(.system(size: 18, weight: .bold)).foregroundStyle(Palette.accent)
+                .frame(width: 44, height: 44)
+                .background(Color.white, in: Circle())
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text(Fmt.digits("\(count)"))
+                            .font(.app(12, .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
+                            .background(Palette.accent, in: Capsule())
+                            .padding(.trailing, -4).padding(.top, -6) // padding, not offset: it mirrors in Persian
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Newest texts")
+        .accessibilityValue(count > 0 ? Text("\(count) new") : Text(""))
     }
 }
 

@@ -58,6 +58,15 @@ final class Store {
     var openThread: String?
     /// Set by the central: sends what the outbox holds when the link is live.
     var onOutbox: (() -> Void)?
+    /// The lock cover is up: nothing on screen is seen, so texts are not read as they arrive. Set by `AppLock`.
+    var locked = false
+    /// Where a notification tap wants to go; the screens take it and clear it.
+    var request: Request?
+
+    enum Request: Equatable {
+        case chat(String)
+        case calls
+    }
 
     /// `status.audio` (PROTOCOL.md 8): `ready`, `setup`, `off` or `unsupported`; a missing one means `setup`.
     /// Kept across launches so the keypad and Settings are right before the first `status`.
@@ -72,6 +81,12 @@ final class Store {
     var demoContact: String?
     /// Demo only: the number on the keypad.
     var demoNumber: String?
+    /// Demo only: the search typed in Contacts.
+    var demoQuery: String?
+    /// Demo only: the conversation opens scrolled up, with this many new texts below.
+    var demoJump: Int?
+    /// Demo only: the composer is dictating these words.
+    var demoDictation: String?
 
     // MARK: derived
 
@@ -311,7 +326,7 @@ final class Store {
         let old = messages[s.id]
         if let old, old.addr != s.addr || old.body != s.body { pinnedTexts[s.id] = nil } // a reused id: another text
         if old?.read == true { s.read = true } // read never turns back to unread (PROTOCOL.md "Read state")
-        let onScreen = openThread == s.thread && UIApplication.shared.applicationState == .active
+        let onScreen = openThread == s.thread && UIApplication.shared.applicationState == .active && !locked
         if onScreen && s.incoming && !s.read { s.read = true; pendingRead.insert(s.id) } // sent once apply() is done
         messages[s.id] = s
         _ = tint(for: s.addr)
@@ -322,7 +337,7 @@ final class Store {
             outbox.remove(at: i) // Android's record of a text sent from here replaces the pending copy
         }
         if notify && old == nil && s.incoming && !s.read {
-            Notify.text(id: s.id, from: s.name ?? contactName(for: s.addr) ?? s.addr, body: s.body)
+            Notify.text(s, from: s.name ?? contactName(for: s.addr) ?? s.addr, callable: callsReady)
         }
     }
 
@@ -348,7 +363,7 @@ final class Store {
         let isNew = calls[c.id] == nil
         calls[c.id] = c
         if notify && isNew && c.kind == "missed" && Date().timeIntervalSince(c.ts) < 600 {
-            Notify.missed(id: c.id, from: c.name ?? contactName(for: c.addr) ?? c.addr)
+            Notify.missed(c, from: c.name ?? contactName(for: c.addr) ?? c.addr, callable: callsReady)
         }
     }
 
@@ -576,23 +591,48 @@ enum PeerStore {
 }
 
 /// Local notifications for texts and calls that arrive while the app is in the background.
+/// Texts and missed calls are grouped per person (`threadIdentifier`, the number's last 9 digits, as pins match them).
 enum Notify {
     static let callCategory = "call"
+    /// Texts and missed calls each come in two categories: with Call back while Android relays calls, without it otherwise.
+    static let textCategory = "text", textNoCallCategory = "text.nocall"
+    static let missedCategory = "missed", missedNoCallCategory = "missed.nocall"
 
     static func setUp() {
         let c = UNUserNotificationCenter.current()
         c.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         let decline = UNNotificationAction(identifier: "decline", title: String(localized: "Decline"), options: [.destructive])
         let reply = UNTextInputNotificationAction(identifier: "reply", title: String(localized: "Text back"), options: [])
-        c.setNotificationCategories([UNNotificationCategory(identifier: callCategory, actions: [decline, reply], intentIdentifiers: [])])
+        // Call back opens the app: CallKit's outgoing call needs it in front. The others run in the background.
+        let callBack = UNNotificationAction(identifier: "callback", title: String(localized: "Call back"), options: [.foreground])
+        let textReply = UNTextInputNotificationAction(identifier: "text.reply", title: String(localized: "Reply"), options: [])
+        let read = UNNotificationAction(identifier: "text.read", title: String(localized: "Mark as read"), options: [])
+        let textBack = UNTextInputNotificationAction(identifier: "missed.text", title: String(localized: "Text back"), options: [])
+        c.setNotificationCategories([
+            UNNotificationCategory(identifier: callCategory, actions: [decline, reply], intentIdentifiers: []),
+            UNNotificationCategory(identifier: textCategory, actions: [textReply, callBack, read], intentIdentifiers: []),
+            UNNotificationCategory(identifier: textNoCallCategory, actions: [textReply, read], intentIdentifiers: []),
+            UNNotificationCategory(identifier: missedCategory, actions: [callBack, textBack], intentIdentifiers: []),
+            UNNotificationCategory(identifier: missedNoCallCategory, actions: [textBack], intentIdentifiers: []),
+        ])
     }
 
-    static func text(id: String, from: String, body: String) {
+    /// One conversation's notifications stack together; 0912… and +98912… are the same person.
+    static func person(_ addr: String) -> String {
+        let digits = addr.filter(\.isNumber)
+        return digits.count >= 9 ? String(digits.suffix(9)) : addr
+    }
+
+    /// A text that waited (caught up after being away) says when it was sent.
+    static func text(_ s: SMS, from: String, callable: Bool) {
         let n = UNMutableNotificationContent()
         n.title = from
-        n.body = body
+        n.body = Date().timeIntervalSince(s.ts) > 120 ? "\(Fmt.time(s.ts)) · \(s.body)" : s.body
         n.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "sms-\(id)", content: n, trigger: nil))
+        n.threadIdentifier = person(s.addr)
+        n.categoryIdentifier = callable ? textCategory : textNoCallCategory
+        n.userInfo = ["addr": s.addr, "thread": s.thread, "sim": s.sim]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "sms-\(s.id)", content: n, trigger: nil))
     }
 
     static func call(id: String, from: String, addr: String) {
@@ -611,12 +651,15 @@ enum Notify {
     }
 
     /// The ring alert goes when the call stops; a missed call leaves this one in its place.
-    static func missed(id: String, from: String) {
+    static func missed(_ c: Call, from: String, callable: Bool) {
         let n = UNMutableNotificationContent()
         n.title = from
         n.body = String(localized: "Missed call")
         n.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "missed-\(id)", content: n, trigger: nil))
+        n.threadIdentifier = person(c.addr)
+        n.categoryIdentifier = callable ? missedCategory : missedNoCallCategory
+        n.userInfo = ["addr": c.addr, "sim": c.sim]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "missed-\(c.id)", content: n, trigger: nil))
     }
 
     /// Texts read or deleted (here or on Android) leave Notification Center.

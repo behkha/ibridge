@@ -1,3 +1,4 @@
+import AudioToolbox
 import SwiftUI
 
 // Approved round-2 boards (canvas page "Screens round 2"): K1 Text pad, N2 Quick text, S1 Phone card.
@@ -11,6 +12,9 @@ struct KeypadView: View {
     @State private var number = ""
     @State private var path: [Route] = []
     private let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "0", "⌫"]
+    /// The system's DTMF key tones (follow the ringer switch); `+` sits where `*` does and plays its tone.
+    private let tones: [String: SystemSoundID] = ["0": 1200, "1": 1201, "2": 1202, "3": 1203, "4": 1204, "5": 1205,
+                                                  "6": 1206, "7": 1207, "8": 1208, "9": 1209, "+": 1210]
     private let letters = ["2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ", "0": "+"]
 
     var body: some View {
@@ -95,7 +99,11 @@ struct KeypadView: View {
             .accessibilityLabel("Delete")
             .opacity(number.isEmpty ? 0 : 1)
         } else {
-            Button { number.append(k) } label: {
+            Button {
+                number.append(k)
+                // Not during a relayed call: CallKit's own keypad plays and sends the call's tones.
+                if !store.inCall, let tone = tones[k] { AudioServicesPlaySystemSound(tone) }
+            } label: {
                 VStack(spacing: 0) {
                     Text(Fmt.digits(k)).font(.app(34)).frame(height: 38)
                     Text(letters[k] ?? " ").font(.system(size: 10, weight: .semibold)).tracking(2).frame(height: 12)
@@ -170,7 +178,10 @@ struct ContactsView: View {
             .navigationTitle("Contacts")
             .toolbar(.hidden, for: .navigationBar)
             .routes($path)
-            .onAppear { if let id = store.demoContact, path.isEmpty { path = [.contact(id)] } }
+            .onAppear {
+                if let id = store.demoContact, path.isEmpty { path = [.contact(id)] }
+                if let q = store.demoQuery, query.isEmpty { query = q }
+            }
             .confirmationDialog(picking?.name ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible) {
                 ForEach(picking?.phones ?? [], id: \.n) { p in
                     let title = (p.label.isEmpty ? "" : p.label + "  ") + Fmt.ltr(Fmt.phone(p.n))
@@ -217,6 +228,7 @@ struct SettingsView: View {
     @Environment(\.central) private var central
     var onPill: () -> Void
     var onPair: () -> Void
+    @Environment(AppLock.self) private var lock
     @State private var confirmUnlink = false
 
     var body: some View {
@@ -228,6 +240,7 @@ struct SettingsView: View {
                         // Debug: hold the card to measure the link (`bench`, PROTOCOL.md 6); the result shows in an alert.
                         .onLongPressGesture(minimumDuration: 2) { central?.startBench() }
                     if !store.callsReady { group { callsRow } }
+                    if lock.available { group { LockRow() } }
                     group {
                         row("Pair again", color: Palette.ink, chevron: true, action: onPair)
                         Rectangle().fill(Palette.separator).frame(height: 1)
@@ -235,6 +248,7 @@ struct SettingsView: View {
                     }
                 } else {
                     group { row("Pair with your Android phone", color: Palette.accent, chevron: true, action: onPair) }
+                    if lock.available { group { LockRow() } }
                 }
             }
         }

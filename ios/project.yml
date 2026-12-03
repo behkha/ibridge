@@ -39,12 +39,29 @@ targets:
         UIBackgroundModes: [bluetooth-central, audio, voip]
         NSBluetoothAlwaysUsageDescription: iBridge talks to your Android phone over Bluetooth to bring its texts and calls here.
         NSCameraUsageDescription: iBridge scans the pairing code shown on your Android phone.
-        NSMicrophoneUsageDescription: iBridge carries your voice to the Android phone during a call.
+        NSMicrophoneUsageDescription: iBridge carries your voice to the Android phone during a call, and hears what you dictate into a text.
+        NSSpeechRecognitionUsageDescription: iBridge turns what you dictate into the text you are writing. When your iPhone can't do it by itself, Apple's servers do.
+        NSFaceIDUsageDescription: iBridge uses Face ID to lock the app when you turn that on.
         UIAppFonts: [Vazirmatn-Regular.ttf, Vazirmatn-Medium.ttf, Vazirmatn-SemiBold.ttf, Vazirmatn-Bold.ttf]
+  # Not a test suite: it drives the one screen launch arguments can't reach (a row swiped open) and saves CI screenshots.
+  iBridgeShots:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Shots
+    dependencies:
+      - target: iBridge
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.ibridge.shots
+        GENERATE_INFOPLIST_FILE: "YES"
 schemes:
   iBridge:
     build:
       targets:
         iBridge: all
+    test:
+      targets:
+        - iBridgeShots
     run:
       config: Debug

@@ -139,6 +139,16 @@ struct SearchField: View {
             TextField("Search", text: $text)
                 .font(.app(Font.isPersian ? 16 : 17))
                 .foregroundStyle(Palette.ink)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Color(hex: 0x9AA1AC))
+                        .frame(width: 28, height: 36)
+                        .contentShape(Rectangle().inset(by: -8)) // 44 pt to tap, the field stays 36 high
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, -4)
+                .accessibilityLabel("Clear")
+            }
         }
         .padding(.horizontal, 8)
         .frame(height: Font.isPersian ? 38 : 36)

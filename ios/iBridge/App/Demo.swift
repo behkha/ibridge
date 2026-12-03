@@ -2,6 +2,8 @@ import UIKit
 
 /// Launch arguments `-demo <scenario>` fill the store with the mockups' content, for CI screenshots.
 /// Scenarios: messages, calls, calls-offline, conversation, keypad, keypad-text, contacts, settings, pairing, pairing-code.
+/// Stage 1 of the nineteen features (F4): contacts-search (clear button), jump (scrolled up, 2 new), lock (the cover),
+/// dictating (the composer listening). The swipe to call is driven by `ios/Shots`, not a scenario.
 /// Android relays calls in all of them (call key, blue call-back icons) except keypad-text and settings (the Settings row).
 /// No Bluetooth, no persistence.
 enum Demo {
@@ -94,13 +96,33 @@ enum Demo {
             ("out", today(13, 58), "Yes, come up, 4th floor"),
             ("out", today(14, 1), "Text me when you’re here"),
         ]
+        // jump: an earlier day of the Sara thread, long enough to scroll (mockup F4, frame 5).
+        let earlier: [(String, String, String)] = s.name != "jump" ? [] : fa ? [
+            ("out", "10:14", "لوله‌کش اومد؟"), ("in", "10:31", "آره، شیر آب رو درست کرد و پکیج رو هم دید"),
+            ("in", "10:31", "می‌گه شیر اصلی ماه بعد باید عوض بشه"), ("out", "10:40", "باشه، یکی سفارش می‌دم"),
+            ("in", "10:41", "مرسی!"), ("in", "12:05", "راستی کلید زاپاس پیش توئه؟"), ("out", "12:20", "آره، تو کشوی میز"),
+            ("in", "12:22", "عالی، فردا میام برش می‌دارم"), ("out", "12:30", "باشه، تا ساعت شش خونه‌م"),
+            ("in", "18:10", "رسیدم خونه، فردا می‌بینمت"),
+        ] : [
+            ("out", "10:14", "Did the plumber come?"), ("in", "10:31", "Yes, he fixed the tap and checked the boiler"),
+            ("in", "10:31", "He says the valve needs replacing next month"), ("out", "10:40", "OK, I’ll order one"),
+            ("in", "10:41", "Thanks!"), ("in", "12:05", "Do you still have the spare key?"), ("out", "12:20", "Yes, in the desk drawer"),
+            ("in", "12:22", "Great, I’ll pick it up tomorrow"), ("out", "12:30", "OK, I’m home until six"),
+            ("in", "18:10", "Home now, see you tomorrow"),
+        ]
+        for (i, (dir, hm, body)) in earlier.enumerated() {
+            n += 1
+            let parts = hm.split(separator: ":").compactMap { Int($0) }
+            store.messages["\(n)"] = SMS(id: "\(n)", thread: "+989121110001", addr: "+989121110001", name: fa ? "سارا احمدی" : "Sara Ahmadi",
+                                         body: body, ts: daysAgo(1, parts[0], parts[1]).addingTimeInterval(Double(i)), dir: dir, read: true, sim: 2, state: "ok")
+        }
         for (dir, ts, body) in sara {
             n += 1
             store.messages["\(n)"] = SMS(id: "\(n)", thread: "+989121110001", addr: "+989121110001", name: fa ? "سارا احمدی" : "Sara Ahmadi",
                                          body: body, ts: ts, dir: dir, read: true, sim: 2, state: ts == today(14, 1) ? "failed" : "ok")
         }
 
-        store.contacts = (fa ? [
+        let people: [(String, String)] = fa ? [
             ("سارا احمدی", "+98 912 111 0001"), ("رضا کریمی", "+98 912 111 0003"), ("مامان", "+98 912 111 0002"),
             ("ندا جعفری", "+98 912 111 0005"), ("مطب دکتر مرادی", "+98 21 8820 4410"),
         ] : [
@@ -108,7 +130,10 @@ enum Demo {
             ("Neda Jafari", "+98 912 111 0005"), ("Dr. Moradi Clinic", "+98 21 8820 4410"), ("Ali Rostami", "+98 935 220 1187"),
             ("Behnaz Tehrani", "+98 912 404 7719"), ("Courier", "+98 912 111 0004"), ("Farid Nouri", "+98 919 553 0042"),
             ("Golnar Sadeghi", "+98 912 870 3321"), ("Hamid Bahrami", "+98 935 118 9020"),
-        ]).enumerated().map { i, c in Contact(id: "c\(i)", name: c.0, phones: [.init(n: c.1, label: "mobile")]) }
+        ]
+        // contacts-search: a second name starting like the typed search (mockup F4, frame 4).
+        let searchMatch: [(String, String)] = s.name == "contacts-search" ? [(fa ? "ریحانه امینی" : "Reyhaneh Amini", "+98 912 660 1902")] : []
+        store.contacts = (people + searchMatch).enumerated().map { i, c in Contact(id: "c\(i)", name: c.0, phones: [.init(n: c.1, label: "mobile")]) }
         store.status = PhoneStatus(battery: 82, charging: false,
                                    sims: [.init(sim: 1, carrier: "Irancell", signal: 3), .init(sim: 2, carrier: "MCI", signal: 4)],
                                    perms: [:], name: "Pixel 8a")
@@ -131,6 +156,12 @@ enum Demo {
         if s.name == "contacts-page" { store.demoContact = "c0" }
         if s.name == "contacts-plain" { store.demoContact = "c4" }
         if s.name == "conversation" { store.demoThread = "+989121110001" }
+        if s.name == "contacts-search" { store.demoQuery = fa ? "ر" : "Re" }
+        if s.name == "jump" { store.demoThread = "+989121110001"; store.demoJump = 2 }
+        if s.name == "dictating" {
+            store.demoThread = "+989121110001"
+            store.demoDictation = fa ? "دارم میام، ده دقیقه دیگه" : "I’m on my way, ten more minutes"
+        }
         store.audioState = s.name == "settings" || s.name == "keypad-text" ? "setup" : "ready"
         if s.name.hasPrefix("keypad") { store.demoNumber = "09121110001" }
         if s.name.hasPrefix("pairing") { store.peer = nil; store.link = .unpaired }

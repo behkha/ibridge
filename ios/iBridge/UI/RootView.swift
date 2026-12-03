@@ -24,6 +24,14 @@ struct RootView: View {
         .fullScreenCover(isPresented: $pairing) { PairingView() }
         .onAppear { if store.peer == nil { pairing = true } } // demo: only the pairing scenarios have no peer
         .onChange(of: store.peer == nil) { _, unpaired in if unpaired && !store.isDemo { pairing = true } }
+        // A notification tap: the chat goes to Messages (which opens it), a missed call to Calls.
+        .onChange(of: store.request, initial: true) { _, r in
+            switch r {
+            case .chat?: tab = 0
+            case .calls?: tab = 1; store.request = nil
+            case nil: break
+            }
+        }
         .alert(store.alert ?? "", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
             Button("OK", role: .cancel) {}
         }

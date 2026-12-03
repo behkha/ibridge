@@ -1,0 +1,178 @@
+import LocalAuthentication
+import SwiftUI
+
+/// Face ID lock (contract stage 1, feature 11). Off by default. The cover goes up as soon as the scene leaves `.active`
+/// (so the app switcher shows nothing); unlocking is needed only after the app went to the background, so a permission
+/// dialog or Control Center hides the screen without asking for Face ID again. CallKit and notification actions never wait.
+@Observable
+@MainActor
+final class AppLock {
+    private static let key = "lock-enabled"
+
+    private(set) var enabled: Bool
+    private(set) var covered: Bool
+    /// Face ID, Touch ID or none (passcode only). Read once.
+    let biometry: LABiometryType
+    /// The device has a passcode, so the lock can work at all.
+    let available: Bool
+
+    @ObservationIgnored private let store: Store
+    @ObservationIgnored private let demo: Bool
+    @ObservationIgnored private var needsAuth: Bool
+    @ObservationIgnored private var authenticating = false
+    /// The automatic prompt ran since the last time in the background: a cancelled one is not shown again by itself.
+    @ObservationIgnored private var prompted = false
+
+    init(store: Store, demo: Bool) {
+        self.store = store
+        self.demo = demo
+        if demo {
+            biometry = .faceID // the Simulator has none; the screenshots show the phone's
+            available = true
+            enabled = false
+        } else {
+            let ctx = LAContext()
+            available = ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+            biometry = ctx.biometryType
+            enabled = UserDefaults.standard.bool(forKey: Self.key)
+        }
+        needsAuth = enabled
+        covered = enabled
+        store.locked = covered
+    }
+
+    /// Demo only: the cover, without a prompt.
+    func demoCover() { enabled = true; setCovered(true) }
+
+    func phase(_ p: ScenePhase) {
+        guard enabled, !demo else { return }
+        switch p {
+        case .active:
+            if !needsAuth { setCovered(false) } else if !prompted { unlock() }
+        case .inactive:
+            setCovered(true)
+        case .background:
+            setCovered(true)
+            needsAuth = true
+            prompted = false
+        @unknown default:
+            break
+        }
+    }
+
+    func unlock() {
+        guard !authenticating, !demo else { return }
+        authenticating = true
+        prompted = true
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock iBridge")) { ok, _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.authenticating = false
+                    guard ok else { return } // the cover stays, with its button
+                    self.needsAuth = false
+                    self.setCovered(false)
+                }
+            }
+        }
+    }
+
+    /// Turning it on asks once, so a lock nobody can open is never set.
+    func setEnabled(_ on: Bool) {
+        guard on != enabled else { return }
+        guard on else { save(false); return }
+        guard !demo else { enabled = true; return }
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Lock iBridge")) { ok, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { if ok { self.save(true) } } }
+        }
+    }
+
+    private func save(_ on: Bool) {
+        enabled = on
+        needsAuth = false
+        setCovered(false)
+        UserDefaults.standard.set(on, forKey: Self.key)
+    }
+
+    private func setCovered(_ on: Bool) {
+        if covered != on { covered = on }
+        if store.locked != on { store.locked = on }
+    }
+
+    var rowTitle: LocalizedStringKey {
+        switch biometry {
+        case .faceID: "Lock with Face ID"
+        case .touchID: "Lock with Touch ID"
+        default: "Lock with passcode"
+        }
+    }
+
+    var unlockTitle: LocalizedStringKey {
+        switch biometry {
+        case .faceID: "Unlock with Face ID"
+        case .touchID: "Unlock with Touch ID"
+        default: "Unlock"
+        }
+    }
+}
+
+/// What the app shows while locked (mockup F4 "Lock, contact and alerts", frame 11).
+struct LockCover: View {
+    var lock: AppLock
+
+    var body: some View {
+        VStack(spacing: 22) {
+            AppIconView(size: 84)
+            Text("iBridge is locked").font(.app(28, .bold)).foregroundStyle(Palette.ink)
+            if let glyph {
+                Image(systemName: glyph).font(.system(size: 58, weight: .light)).foregroundStyle(Palette.accent)
+                    .padding(.top, 40)
+                    .accessibilityHidden(true)
+            }
+            Button { lock.unlock() } label: {
+                Text(lock.unlockTitle)
+                    .font(.app(17, .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 28).frame(height: 50)
+                    .background(Palette.accent, in: Capsule())
+            }
+            .buttonStyle(FilledButtonStyle())
+            .padding(.top, glyph == nil ? 40 : 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white)
+        .ignoresSafeArea()
+    }
+
+    private var glyph: String? {
+        switch lock.biometry {
+        case .faceID: "faceid"
+        case .touchID: "touchid"
+        default: nil
+        }
+    }
+}
+
+/// The app's mark as the mockups draw it: the link glyph on the accent colour. (The icon set has no image yet: stage 3.)
+struct AppIconView: View {
+    var size: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+            .fill(Palette.accent)
+            .frame(width: size, height: size)
+            .overlay { LinkGlyph(linked: true, color: .white).scaleEffect(size * 0.58 / 30) }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The Settings row. Its own view: stage 2 moves it into the Phone tab's settings page.
+struct LockRow: View {
+    @Environment(AppLock.self) private var lock
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { lock.enabled }, set: { lock.setEnabled($0) })) {
+            Text(lock.rowTitle).font(.app(17)).foregroundStyle(Palette.ink)
+        }
+        .tint(Palette.call)
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 48)
+    }
+}

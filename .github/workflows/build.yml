@@ -39,6 +39,30 @@ jobs:
             sleep 6
             xcrun simctl io booted screenshot "screenshots/P2-$s.png"
           done
+      # Nineteen features, stage 1 (design/mockups/F4-Features.html, "Same in every option"). Same simulator.
+      - name: Screenshots (stage 1)
+        run: |
+          shot() {
+            xcrun simctl terminate booted app.ibridge.ios 2>/dev/null || true
+            xcrun simctl launch booted app.ibridge.ios -demo "$2" -AppleLanguages "($3)" -AppleLocale "$4"
+            sleep 7
+            xcrun simctl io booted screenshot "screenshots/F4-$1.png"
+          }
+          for l in "en en_US" "fa fa_IR"; do
+            set -- $l; lang=$1; loc=$2; if [ "$lang" = fa ]; then sfx=-fa; else sfx=; fi
+            for s in contacts-search:search jump:jump lock:lock conversation:mic dictating:dictating settings:settings; do
+              shot "${s#*:}$sfx" "${s%%:*}" "$lang" "$loc"
+            done
+          done
+      # The swipe needs a real gesture: a UI-driving bundle (ios/Shots) saves F4-swipe(-fa).png. Never fails the build.
+      - name: Screenshots (swipe to call)
+        continue-on-error: true
+        run: |
+          UDID=$(xcrun simctl list devices booted -j | python3 -c 'import json,sys; print([d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["state"]=="Booted"][0])')
+          TEST_RUNNER_SHOTS_DIR="$PWD/screenshots" xcodebuild test -project ios/iBridge.xcodeproj -scheme iBridge \
+            -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO > shots.log 2>&1 \
+            || { grep -E "error:|failed|Failing" shots.log | head -40; tail -40 shots.log; exit 1; }
+          ls -la screenshots/F4-swipe*.png
       - uses: actions/upload-artifact@v4
         with:
           name: ios-screenshots
