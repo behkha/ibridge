@@ -44,7 +44,7 @@ private struct StatusColumn: View {
                 LinkGlyph(linked: s.linked, color: s.linked ? Palette.linked : Palette.secondary)
                 Spacer(minLength: 0)
                 if s.stale(at: now) {
-                    Text("as of \(Fmt.time(s.written))").font(.app(11, .medium)).foregroundStyle(Palette.secondary).lineLimit(1)
+                    Text("as of \(Fmt.time(s.written))").font(.app(11)).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -90,7 +90,7 @@ private struct WidgetRow: View {
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(Fmt.when(item.ts)).font(.app(12)).foregroundStyle(Palette.secondary).lineLimit(1)
+            Text(Fmt.when(item.ts)).tabularDigits().font(.app(12)).foregroundStyle(Palette.secondary).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }

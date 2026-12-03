@@ -419,6 +419,7 @@ final class Central: NSObject {
                 break // the unlinked phone's catch-up while `unpair` is on its way: none of it is kept
             case .message(let m) where m.str("t") == "pong":
                 pingSentAt = nil
+                store.widgetSoon() // a quiet live link keeps the widget's snapshot from looking old
             case .message(let m) where m.str("t") == "bench.done":
                 bench?.androidDone(m)
             case .message(let m) where m.str("t") == "photo":

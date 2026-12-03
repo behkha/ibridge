@@ -18,7 +18,7 @@ struct StatusProvider: TimelineProvider {
         completion(StatusEntry(date: Date(), snapshot: WidgetSnapshot.read() ?? (context.isPreview ? placeholder(in: context).snapshot : nil)))
     }
 
-    /// Now, and once more when the snapshot turns 15 minutes old, so its age shows without the app running.
+    /// Now, once more when the snapshot turns 15 minutes old (its age shows without the app running), and at midnight.
     func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
         let now = Date()
         let s = WidgetSnapshot.read()
@@ -26,6 +26,11 @@ struct StatusProvider: TimelineProvider {
         if let s {
             let staleAt = s.written.addingTimeInterval(WidgetSnapshot.staleAfter + 1)
             if staleAt > now { entries.append(StatusEntry(date: staleAt, snapshot: s)) }
+            // Today's "14:08" turns into "Yesterday" at midnight.
+            if let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) {
+                entries.append(StatusEntry(date: midnight, snapshot: s))
+            }
+            entries.sort { $0.date < $1.date }
         }
         completion(Timeline(entries: entries, policy: .never))
     }
