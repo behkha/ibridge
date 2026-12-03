@@ -1,0 +1,343 @@
+<title>Nineteen Features</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one column of decisions; each option is a row of phone frames with its notes outside the frames. */
+:root{
+  --bg:#F4F5F8; --fg:#0E1A2B; --muted:#4A5566; --line:#DADEE5; --card:#FFFFFF; --accent:#1D5BD8; --pick:#137A4B; --pickBg:#E6F4EC; --ring:#121821;
+  --doc:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#10151D;--fg:#E8ECF2;--muted:#A3ADBC;--line:#2A3340;--card:#171E28;--accent:#7FA6F5;--pick:#5FCB95;--pickBg:#173326;--ring:#3A4454;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10151D;--fg:#E8ECF2;--muted:#A3ADBC;--line:#2A3340;--card:#171E28;--accent:#7FA6F5;--pick:#5FCB95;--pickBg:#173326;--ring:#3A4454;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--doc);font-size:15px;line-height:1.5}
+.wrap{max-width:1240px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:60px}
+h1{font-size:30px;line-height:1.2;margin:0;text-wrap:balance}
+h2{font-size:22px;margin:0;text-wrap:balance}
+h3{font-size:17px;margin:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+p{margin:0;max-width:68ch}
+.lead,.notes{display:flex;flex-direction:column;gap:8px}
+.lead p,.notes{color:var(--muted)}
+.notes{font-size:14px;max-width:60ch}
+.notes b{color:var(--fg);font-weight:600}
+section{display:flex;flex-direction:column;gap:22px}
+.opts{display:flex;flex-wrap:wrap;gap:44px 36px;align-items:flex-start}
+.opt{display:flex;flex-direction:column;gap:14px;min-width:0;width:264px;max-width:100%}.opt.w2{width:544px}.opt.w3{width:824px}
+@media (max-width:620px){.opt,.opt.w2,.opt.w3{width:100%}.frames{justify-content:center}}
+.tag{font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--pickBg);color:var(--pick)}
+.frames{display:flex;gap:22px 30px;flex-wrap:wrap;padding:7px}
+.fig{display:flex;flex-direction:column;gap:20px;width:250px}
+.cap{font-size:12px;line-height:16px;min-height:32px;color:var(--muted);text-align:center}
+.frame{width:250px;height:541px;border-radius:34px;overflow:hidden;box-shadow:0 0 0 7px var(--ring),0 10px 30px rgba(10,20,40,.18);position:relative}
+table{border-collapse:collapse;font-size:14px;width:100%;background:var(--card)}
+@media (max-width:720px){table,tbody,tr,td{display:block}tr:first-child{display:none}tr{padding:8px 0;border-bottom:1px solid var(--line)}td{border:0;padding:4px 14px}td[data-h]::before{content:attr(data-h);display:block;font-weight:600}}
+th,td{text-align:start;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+ul{margin:0;padding-inline-start:20px;color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:6px;max-width:80ch}
+a{color:var(--accent);overflow-wrap:anywhere}
+
+/* iPhone screens: fixed light product tokens, drawn at 390x844 and scaled */
+.s{width:390px;height:844px;transform:scale(.641);transform-origin:top left;box-sizing:border-box;position:absolute;inset:0 auto auto 0;background:#fff;color:#0E1A2B;font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;overflow:hidden;line-height:1.25;text-align:start}
+.s[dir=rtl]{font-family:"Vazirmatn",system-ui,sans-serif}
+.s *{box-sizing:border-box}
+.sb{position:absolute;z-index:5;inset:0 0 auto;height:54px;display:flex;justify-content:space-between;align-items:center;padding:8px 30px 0;font-size:17px;font-weight:600;direction:ltr}.sb::before{content:"";position:absolute;left:50%;top:12px;width:122px;height:36px;margin-left:-61px;border-radius:18px;background:#000}.sb.w{color:#fff}.sb svg{height:13px}
+.hm{position:absolute;z-index:5;bottom:8px;left:50%;width:140px;height:5px;margin-left:-70px;border-radius:3px;background:#0E1A2B}
+.hd{padding:66px 16px 8px;display:flex;flex-direction:column;gap:10px}
+.hd .pl{display:flex;justify-content:flex-end}
+.sb,.pill{font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif}.pill{height:32px;padding:0 12px 0 10px;border-radius:16px;background:#E6F4EC;color:#0F5E3A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;position:relative;overflow:hidden}
+.pill>*{position:relative}
+.pill .fill{position:absolute;inset:0 auto 0 0;inset-inline-start:0;inset-inline-end:auto;background:#B9DFC9}
+.pill.off{background:#EEF0F3;color:#4A5260}.pill.off .fill{background:#D5D9E0}
+.t{font-size:34px;font-weight:700;line-height:40px}
+.sf{height:36px;border-radius:10px;background:#EEF0F3;color:#6B7380;font-size:17px;display:flex;align-items:center;gap:6px;padding:0 8px}
+.row{display:flex;gap:12px;padding:10px 16px 0;align-items:flex-start}
+.row .x{flex:1;min-width:0;padding-bottom:10px;border-bottom:1px solid #E3E6EB}
+.row .l1{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.row .l1 b{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .l1 span{font-size:15px;color:#6B7380;flex:none}
+.row .l2{display:flex;gap:8px;margin-top:2px;font-size:15px;color:#5B6472;line-height:20px}
+.row .l2 p{flex:1;max-width:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bdg{min-width:22px;height:20px;border-radius:10px;padding-bottom:1px;background:#1D5BD8;color:#fff;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
+.pinned{background:#F1F5FE}.pinned .x{border-color:#DDE6FA}.row .l1 span{display:flex;align-items:center;gap:5px}
+.av{border-radius:50%;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600}
+.av svg,.po svg{width:100%;height:100%;display:block}
+.tabs{position:absolute;left:16px;right:16px;bottom:24px;height:62px;border-radius:31px;display:flex;justify-content:space-around;align-items:center;font-size:10px;font-weight:500;color:#26303D;z-index:4}
+.tabs::before{content:"";position:absolute;z-index:-1;inset:-40px -16px -24px;background:linear-gradient(rgba(255,255,255,0),#fff 55%);border-radius:0}.tabs::after{content:"";position:absolute;z-index:-1;inset:0;border-radius:31px;background:rgba(249,250,251,.96);box-shadow:0 2px 14px rgba(0,0,0,.1)}
+.tabs span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:68px;height:54px;border-radius:27px}.tabs .on{color:#1D5BD8;background:#E9EBEF}.gr .tabs::before{background:linear-gradient(rgba(242,243,246,0),#F2F3F6 55%)}
+.tabs svg{width:24px;height:24px}
+.nav{padding:58px 16px 8px;display:flex;align-items:flex-start;position:relative;min-height:148px}
+.nav .bk{width:44px;height:44px;border-radius:22px;background:#fff;box-shadow:0 1px 10px rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center}
+.nav .ct{position:absolute;inset:60px 60px auto;display:flex;flex-direction:column;align-items:center;gap:2px}
+.nav .ct b{font-size:16px}.nav .ct small{font-size:12px;color:#6B7380}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid #E3E6EB;background:#fff;min-height:52px}
+.bar{border-top:1px solid #E3E6EB}.dim{position:absolute;inset:0;background:rgba(14,26,43,.3)}.lift{position:absolute;left:12px;bottom:60px}
+.bar .seg{width:3px;height:34px;display:flex;flex-direction:column;gap:3px;flex:none}
+.bar .seg i{flex:1;border-radius:2px;background:#C9D6F3}.bar .seg i.on{background:#1D5BD8}
+.bar .bx{flex:1;min-width:0}.bar .bx div{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .bx small{font-size:13px;color:#6B7380}
+.chat{position:absolute;inset:auto 0 92px;padding:12px;display:flex;flex-direction:column;gap:3px}
+.day{font-size:12px;font-weight:600;color:#6B7380;text-align:center;padding:6px 0 6px}
+.bub{max-width:292px;padding:8px 12px;font-size:17px;line-height:22px;border-radius:18px;background:#EEF0F3;align-self:flex-start;position:relative}
+.bub.o{background:#1D5BD8;color:#fff;align-self:flex-end}
+.tm{font-size:12px;color:#6B7380;padding:2px 6px 8px;display:flex;gap:4px;align-items:center}.tm.o{align-self:flex-end}
+.cmp{position:absolute;left:0;right:0;bottom:0;padding:8px 12px 38px;border-top:1px solid #E3E6EB;display:flex;gap:8px;background:#fff}
+.cmp div{flex:1;height:36px;border:1px solid #E3E6EB;border-radius:18px;color:#9AA1AC;font-size:17px;padding:6px 14px}
+.cmp i{width:34px;height:34px;border-radius:17px;background:#B4BAC4;flex:none}
+.menu{width:230px;border-radius:14px;background:#FAFAFC;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:17px;overflow:hidden;margin-top:8px}
+.menu div{padding:12px 16px;display:flex;justify-content:space-between;border-bottom:1px solid #E3E6EB}
+.menu div:last-child{border:0}
+.strip{display:flex;gap:10px;padding:8px 16px 14px;overflow:hidden;border-bottom:1px solid #E3E6EB}
+.po{position:relative;overflow:hidden;flex:none;border-radius:18px;color:#fff}
+.po .nm{position:absolute;inset:auto 0 0 0;padding:52px 11px 11px;background:linear-gradient(transparent,rgba(8,14,26,.66) 52%,rgba(8,14,26,.86));font-weight:600;font-size:16px;line-height:19px;overflow:hidden;text-overflow:ellipsis}
+.po .mono{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;padding-bottom:22px}
+.cr{display:flex;align-items:center;gap:12px;height:60px;padding:0 16px;position:relative}
+.cr .x{flex:1;min-width:0}.cr b{font-size:17px;font-weight:600;display:block}.cr small{font-size:14px;color:#6B7380}
+.cr::after{content:"";position:absolute;bottom:0;inset-inline:68px 16px;height:1px;background:#E3E6EB}
+.circ{display:flex;flex-direction:column;align-items:center;gap:6px;width:108px;position:relative;font-size:13px}
+.act{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:13px;flex:1}
+.act i{width:100%;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:#F1F5FE;color:#1D5BD8}
+.act i.call{background:#34C759;color:#fff}
+.num:last-child{border:0}.num{display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-bottom:1px solid #E3E6EB}
+.num small{display:block;color:#6B7380;font-size:13px}.num span{font-size:17px}
+.sheet{z-index:7;position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:34px 34px 0 0;padding:12px 16px 40px;box-shadow:0 -8px 40px rgba(0,0,0,.2)}
+.grab{width:36px;height:5px;border-radius:3px;background:#C9CED6;margin:0 auto 14px}
+.line{height:3px;margin-bottom:6px;background:#E3E6EB;position:relative}.line i{position:absolute;inset:0 auto 0 0;inset-inline-start:0;background:#1D5BD8}
+.ban{margin:4px 16px 8px;border-radius:12px;background:#F1F5FE;padding:10px 12px 12px;font-size:15px;display:flex;flex-direction:column;gap:8px}
+.ban>div:first-child{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.ban .tr,.kb .tr{height:6px;border-radius:3px;background:#D8E2F8;position:relative;overflow:hidden}
+.tr i{position:absolute;inset:0 auto 0 0;inset-inline-start:0;background:#1D5BD8;border-radius:3px}
+.pcard{margin:4px 16px;border-radius:22px;background:#E6F4EC;color:#0F4D31;padding:18px;display:flex;flex-direction:column;gap:14px}
+.kb{display:flex;flex-direction:column;gap:7px;font-size:15px}.kb>div:first-child{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.pcard .tr{background:#C5E4D2}.pcard .tr i{background:#137A4B}
+.sts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px 22px;margin-bottom:12px;background:#fff;color:#0E1A2B;border-radius:16px;padding:18px;font-size:14px}
+.sts>div{display:flex;flex-direction:column;gap:6px;align-items:flex-start;color:#4A5566}
+</style>
+<div class="wrap" id="root"></div>
+<script>
+// ---------- stand-in portraits (drawn, not real people) ----------
+let gid=0;
+const P={
+ sara:{bg:["#F2A65A","#8C3B5E"],sk:"#E7B592",hair:"#2A1B18",cl:"#F3EBDD",st:"long"},
+ reza:{bg:["#4E8D8A","#163B4A"],sk:"#C98F68",hair:"#1C1715",cl:"#20303C",st:"short",beard:1},
+ mom:{bg:["#E9C9A8","#A8674B"],sk:"#E8BD9C",hair:"#6B5348",cl:"#7B2F3D",st:"bob",gl:1},
+ neda:{bg:["#F4F7FA","#BFD6E6"],sk:"#D9A37C",hair:"#3A2418",cl:"#EDE3D2",st:"curly"},
+ ali:{bg:["#8FA45B","#33472A"],sk:"#B97C54",hair:"#120E0C",cl:"#D8D2C4",st:"short"},
+ behnaz:{bg:["#7C8FD0","#2B2F63"],sk:"#E3B08D",hair:"#4B2A1B",cl:"#1E2545",st:"long"},
+};
+function pic(k){const p=P[k],g="g"+(++gid);
+ const hairBack={long:`<path d="M72 190c-8-100 40-140 78-140s88 36 80 142l6 130H62z" fill="${p.hair}"/>`,bob:`<path d="M80 250c-20-130 20-196 70-196s92 62 70 196z" fill="${p.hair}"/>`,curly:`<g fill="${p.hair}"><circle cx="105" cy="120" r="46"/><circle cx="195" cy="120" r="46"/><circle cx="150" cy="92" r="52"/><circle cx="86" cy="176" r="40"/><circle cx="214" cy="176" r="40"/><circle cx="92" cy="232" r="34"/><circle cx="208" cy="232" r="34"/></g>`,short:""}[p.st];
+ const hairTop={long:`<path d="M92 168c-4-64 26-92 60-92 40 0 62 34 56 92-12-34-34-52-62-56-18 22-34 38-54 56z" fill="${p.hair}"/>`,bob:`<path d="M92 172c-2-66 24-94 58-94s60 28 58 94c-8-36-26-58-40-62-20 20-52 30-76 62z" fill="${p.hair}"/>`,curly:`<path d="M96 156c0-48 24-72 54-72s56 24 54 72c-20-22-36-30-54-30s-36 10-54 30z" fill="${p.hair}"/>`,short:`<path d="M90 168c-8-76 24-104 62-104 42 0 66 34 58 104-6-24-14-40-24-48-26 8-56 6-78-4-8 12-14 30-18 52z" fill="${p.hair}"/>`}[p.st];
+ return `<svg viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p.bg[0]}"/><stop offset="1" stop-color="${p.bg[1]}"/></linearGradient><linearGradient id="${g}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient></defs><rect width="300" height="400" fill="url(#${g})"/>${hairBack}<path d="M30 400c6-84 56-112 120-112s114 28 120 112z" fill="${p.cl}"/><path d="M124 250h52v48c-12 18-40 18-52 0z" fill="${p.sk}"/><path d="M124 262c16 18 36 18 52 0v14c-16 14-36 14-52 0z" opacity=".18"/><path d="M94 168c0-58 24-84 56-84s56 26 56 84c0 66-30 100-56 100s-56-34-56-100z" fill="${p.sk}"/>${p.beard?`<path d="M96 190c6 60 30 84 54 84s48-24 54-84c-8 26-18 34-30 34-12-8-36-8-48 0-12 0-22-8-30-34z" fill="${p.hair}" opacity=".88"/>`:""}<path d="M94 168c0-58 24-84 56-84s56 26 56 84c0 66-30 100-56 100s-56-34-56-100z" fill="url(#${g}s)"/><g fill="#2B1A14"><ellipse cx="127" cy="176" rx="6" ry="5"/><ellipse cx="173" cy="176" rx="6" ry="5"/></g><g stroke="${p.hair}" stroke-width="5" stroke-linecap="round" fill="none"><path d="M115 160c8-6 16-6 24-2"/><path d="M161 158c8-4 16-4 24 2"/></g><path d="M134 226c10 9 22 9 32 0" stroke="#9A4A3C" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M150 180c-4 14-8 20-2 24" stroke="#000" stroke-opacity=".22" stroke-width="4" fill="none" stroke-linecap="round"/>${p.gl?`<g fill="none" stroke="#33302E" stroke-width="4"><rect x="108" y="164" width="36" height="26" rx="11"/><rect x="156" y="164" width="36" height="26" rx="11"/><path d="M144 174h12"/></g>`:""}${hairTop}</svg>`}
+const tint={pur:"#5E6AD2",pink:"#C2569B",teal:"#2E8C83",och:"#B0702A",olv:"#6A7B2E",num:"#8A93A3"};
+const av=(w,sz=48)=>P[w]?`<div class="av" style="width:${sz}px;height:${sz}px">${pic(w).replace("0 0 300 400","0 -14 300 400")}</div>`:`<div class="av" style="width:${sz}px;height:${sz}px;background:${tint[w.c]};font-size:${sz*.38}px">${w.i||'<svg viewBox="0 0 24 24" style="width:52%;height:52%" fill="#fff"><circle cx="12" cy="8" r="4.2"/><path d="M4 21c0-5 3.6-7.5 8-7.5s8 2.5 8 7.5z"/></svg>'}</div>`;
+const ic={pin:(c="currentColor",s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}" aria-hidden="true"><path d="M8 2h8v2l-1.5 1v6l3 3v2h-4.7L12 22l-.8-6H6.5v-2l3-3V5L8 4z"/></svg>`,
+ star:(f,s=22)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${f?"currentColor":"none"}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/></svg>`,
+ msg:(s=22)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4c5 0 9 3.2 9 7.3s-4 7.3-9 7.3c-1 0-2-.1-2.900-.4L4.500 20l1-3.300C3.900 15.300 3 13.400 3 11.300 3 7.200 7 4 12 4z"/></svg>`,
+ ph:(s=22)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor"><path d="M6.600 3.500l2.700.1 1.600 4-1.900 1.600c1 2.300 2.700 4 5 5l1.700-1.900 3.900 1.700v2.700c0 1.500-1.300 2.500-2.700 2.300C9.700 18 5.900 14.200 4.300 6.300 4 4.800 5.100 3.500 6.600 3.500z"/></svg>`,
+ link:(on,c)=>`<svg width="30" height="12" viewBox="0 0 30 12">${on?`<circle cx="5" cy="6" r="4" fill="${c}"/><circle cx="25" cy="6" r="4" fill="${c}"/><path d="M9 6h12" stroke="${c}" stroke-width="2"/>`:`<g fill="none" stroke="${c}" stroke-width="2"><circle cx="5" cy="6" r="3.200"/><circle cx="25" cy="6" r="3.200"/><path d="M9 6h4M17 6h4"/></g>`}</svg>`,
+ back:`<svg width="11" height="20" viewBox="0 0 11 20" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2L2 10l7 8"/></svg>`};
+const pill=(txt="Pixel 8a",o={})=>`<div class="pill ${o.off?"off":""}">${o.f!=null?`<i class="fill" style="width:${o.f}%"></i>`:""}${ic.link(!o.off,o.off?"#6B7380":"#137A4B")}<span dir="auto">${txt}</span></div>`;
+const hd=(t,o={})=>`<div class="hd"><div class="pl">${o.pill||pill()}</div><div class="t">${t}</div>${o.search===false?"":`<div class="sf"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg>${o.fa?"جستجو":"Search"}</div>`}</div>`;
+const TI=[["Messages","پیام‌ها",ic.msg(24).replace('fill="none"','fill="currentColor"')],["Calls","تماس‌ها",ic.ph(24)],["Keypad","شماره‌گیر",`<svg viewBox="0 0 24 24" fill="currentColor"><g>${[5,12,19].map(y=>[5,12,19].map(x=>`<circle cx="${x}" cy="${y}" r="2"/>`).join("")).join("")}</g></svg>`],["Contacts","مخاطبین",`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><circle cx="12" cy="9.500" r="3.500" fill="#fff"/><path d="M5.800 18.500c1-3.300 3.400-4.500 6.200-4.500s5.200 1.200 6.200 4.500A10 10 0 0 1 12 20.500a10 10 0 0 1-6.200-2z" fill="#fff"/></svg>`],["Settings","تنظیمات",`<svg viewBox="0 0 24 24" fill="currentColor">${[0,45,90,135,180,225,270,315].map(a=>`<rect x="10" y="1.500" width="4" height="6" rx="1.200" transform="rotate(${a} 12 12)"/>`).join("")}<path fill-rule="evenodd" d="M12 4.500a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15zm0 4.500a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/></svg>`]];
+const tabs=(on,fa)=>`<div class="tabs">${TI.map((t,i)=>`<span class="${i==on?"on":""}">${t[2]}${t[fa?1:0]}</span>`).join("")}</div>`;
+const row=(a,n,t,b,u,pin)=>`<div class="row ${pin?"pinned":""}">${av(a)}<div class="x"><div class="l1"><b dir="auto">${n}</b><span>${pin?ic.pin("#1D5BD8",16):""}${t}</span></div><div class="l2"><p dir="auto">${b}</p>${u?`<div class="bdg">${u}</div>`:""}</div></div></div>`;
+const fig=(inner,cap,o={})=>`<div class="fig"><div class="frame"><div class="s" ${o.fa?'dir="rtl" lang="fa"':""}>${inner}<div class="sb ${o.w?"w":""}"><span>9:41</span><svg viewBox="0 0 70 13" fill="currentColor"><rect x="0" y="8" width="3" height="5" rx="1"/><rect x="5" y="5.500" width="3" height="7.500" rx="1"/><rect x="10" y="3" width="3" height="10" rx="1"/><rect x="15" y="0" width="3" height="13" rx="1"/><path d="M24 4.500a11 11 0 0 1 16 0l-2 2a8 8 0 0 0-12 0zM28 8.500a6 6 0 0 1 8 0l-4 4z"/><rect x="45" y="1" width="21" height="11" rx="3.500"/></svg></div><div class="hm"></div></div></div><div class="cap">${cap}</div></div>`;
+const EN=[["sara","Sara Ahmadi","14:08","I’m outside the building, the blue door next to the pharmacy",2],[{c:"num",i:"30"},"30004505","14:07","Your login code is 482913. Do not share it with anyone."],["mom","Mom","13:41","Did you eat? Call me when you’re free",1],["reza","Reza Karimi","11:20","Sent the invoice, the transfer should land tomorrow morning"],[{c:"och",i:"C"},"Courier","Yesterday","Your parcel is out for delivery between 16:00 and 19:00"],["neda","Neda Jafari","Yesterday","Haha yes, see you Thursday"]];
+const FA=[["mom","مامان","۱۳:۴۱","ناهار خوردی؟ وقت کردی زنگ بزن","۱"],["reza","رضا کریمی","۱۱:۲۰","فاکتور رو فرستادم، واریز فردا صبح می‌رسه"],["sara","سارا احمدی","۱۴:۰۸","دم ساختمونم، درِ آبی کنار داروخانه","۲"],[{c:"num",i:"۳۰"},"۳۰۰۰۴۵۰۵","۱۴:۰۷","کد ورود شما ۴۸۲۹۱۳ است. آن را به کسی ندهید."],["neda","ندا جعفری","دیروز","آره حتماً، پنجشنبه می‌بینمت"],[{c:"och",i:"پ"},"پیک","دیروز","بستهٔ شما بین ساعت ۱۶ تا ۱۹ تحویل داده می‌شود"]];
+const R=(x,p)=>row(...x,...(x.length<5?[0]:[]),p);
+const nav=(a,n,s)=>`<div class="nav"><span class="bk">${ic.back}</span><div class="ct">${av(a,38)}<b>${n}</b><small>${s}</small></div></div>`;
+const bar=(txt,n=2)=>`<div class="bar"><div class="seg">${Array.from({length:n},(_,i)=>`<i class="${i==0?"on":""}"></i>`).join("")}</div><div class="bx"><div dir="auto">${txt}</div></div>${ic.pin("#1D5BD8",18)}</div>`;
+const B0=`<div class="day">Today</div><div class="bub">Hi, I’m bringing the keys over. Are you home?</div><div class="tm">13:52</div><div class="bub o">Yes, come up, 4th floor</div><div class="bub o">Text me when you’re here</div><div class="tm o">14:01</div>`;
+const conv=(b,menu)=>nav("sara","Sara Ahmadi","+98 912 111 0001")+(b?bar("I’m outside the building, the blue door next to the pharmacy"):"")+`<div class="chat">${B0}<div class="bub" ${menu?'style="visibility:hidden"':""}>I’m outside the building, the blue door next to the pharmacy</div><div class="tm" style="${menu?"visibility:hidden":""};padding-bottom:3px">${ic.pin("#6B7380",12)}</div><div class="bub" style="border-bottom-left-radius:6px;${menu?"visibility:hidden":""}">Buzzer doesn’t work</div><div class="tm">14:08</div></div><div class="cmp"><div>Text from SIM 2</div><i><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:7px;width:20px"><path d="M12 20V4M5 11l7-7 7 7"/></svg></i></div>${menu?`<div class="dim"></div><div class="lift"><div class="bub">I’m outside the building, the blue door next to the pharmacy</div><div class="menu"><div>Copy <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#0E1A2B" stroke-width="1.600"><rect x="5" y="5" width="11" height="11" rx="2"/><path d="M13 5V3.500A1.500 1.500 0 0 0 11.500 2h-8A1.500 1.500 0 0 0 2 3.500v8A1.500 1.500 0 0 0 3.500 13H5"/></svg></div><div>Pin ${ic.pin("#0E1A2B",18)}</div></div></div>`:""}`;
+const po=(w,n,wd,h,fs=16)=>P[w]?`<div class="po" style="width:${wd}px;height:${h}px">${pic(w)}<div class="nm" style="font-size:${fs}px" dir="auto">${n}</div></div>`:`<div class="po" style="width:${wd}px;height:${h}px;background:${tint[w.c]}"><div class="mono" style="color:rgba(255,255,255,.62);padding-bottom:${n?22:0}px;font-size:${Math.min(wd,h)*(w.i.length>1?.46:.62)}px">${w.i}</div><div class="nm" style="font-size:${fs}px;background:none" dir="auto">${n}</div></div>`;
+const FAV=[["sara","Sara"],["neda","Neda"],["mom","Mom"],["reza","Reza"],[{c:"pur",i:"DM"},"Dr. Moradi"]];
+const FAVFA=[["sara","سارا"],["mom","مامان"],[{c:"pur",i:"د"},"مطب دکتر مرادی"],["reza","رضا"],["neda","ندا"]];
+const CT=[["ali","Ali Rostami","+98 935 220 1187"],["behnaz","Behnaz Tehrani","+98 912 404 7719"],[{c:"och",i:"C"},"Courier","+98 912 111 0004"],[{c:"pur",i:"DM"},"Dr. Moradi Clinic","+98 21 8820 4410"],[{c:"pink",i:"FN"},"Farid Nouri","+98 919 553 0042"],[{c:"olv",i:"GS"},"Golnar Sadeghi","+98 912 870 3321"],["mom","Mom","+98 912 111 0002"]];
+const CTFA=[["behnaz","بهناز تهرانی","+۹۸ ۹۱۲ ۴۰۴ ۷۷۱۹"],["reza","رضا کریمی","+۹۸ ۹۱۲ ۱۱۱ ۰۰۰۳"],["sara","سارا احمدی","+۹۸ ۹۱۲ ۱۱۱ ۰۰۰۱"],[{c:"pur",i:"د"},"مطب دکتر مرادی","+۹۸ ۲۱ ۸۸۲۰ ۴۴۱۰"],["ali","علی رستمی","+۹۸ ۹۳۵ ۲۲۰ ۱۱۸۷"],[{c:"pink",i:"ف"},"فرید نوری","+۹۸ ۹۱۹ ۵۵۳ ۰۰۴۲"],["mom","مامان","+۹۸ ۹۱۲ ۱۱۱ ۰۰۰۲"]];
+const cl=l=>l.map(c=>`<div class="cr">${av(c[0],40)}<div class="x"><b>${c[1]}</b><small dir="ltr">${c[2]}</small></div><span style="color:#1D5BD8">${ic.msg(20)}</span></div>`).join("");
+const contacts=(strip,l=CT,fa)=>hd(fa?"مخاطبین":"Contacts",{fa})+strip+cl(l)+tabs(3,fa);
+const strip=(f,w,h,fs)=>`<div class="strip">${f.map(x=>po(x[0],x[1],w,h,fs)).join("")}</div>`;
+const four=l=>`<div class="strip" style="gap:12px;padding-bottom:12px">${l.map(f=>`<div style="width:80px;flex:none;text-align:center;font-size:13px">${po(f[0],"",80,120,1).replace(/<div class="nm".*?<\/div>/,"").replace("border-radius:18px","")}<div style="margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" dir="auto">${f[1]}</div></div>`).join("")}</div>`;
+const acts=(wh)=>`<div style="display:flex;gap:10px;padding:14px 16px"><div class="act"><i class="call">${ic.ph(24)}</i>Call</div><div class="act"><i>${ic.msg(24)}</i>Text</div><div class="act"><i>${ic.star(1,24)}</i>Favorite</div></div>`;
+const numL=l=>l.map(n=>`<div class="num"><span><small>${n[0]}</small><span dir="ltr">${n[1]}</span></span></div>`).join(""),nums=numL([["mobile","+98 912 111 0001"],["home","+98 21 2230 1184"]]);
+const bk=c=>`<div style="position:absolute;top:62px;inset-inline-start:16px;width:40px;height:40px;border-radius:20px;background:${c||"rgba(255,255,255,.85)"};display:flex;align-items:center;justify-content:center;color:#0E1A2B">${ic.back}</div>`;
+const page=(w,n,l)=>`<div style="height:500px;position:relative;overflow:hidden;background:${P[w]?"":tint[w.c]};color:#fff">${P[w]?pic(w).replace("xMidYMid","xMidYMin").replace("0 0 300 400","0 -26 300 400").replace("<rect width=\"300\" height=\"400\"","<rect y=\"-30\" width=\"300\" height=\"440\"").replace("<svg",'<svg style="width:100%;height:100%;display:block"'):`<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:130px;font-weight:600;opacity:.9">${w.i}</div>`}<div style="position:absolute;inset:auto 0 0 0;padding:110px 20px 18px;font-size:38px;line-height:43px;font-weight:700;background:${P[w]?"linear-gradient(transparent,rgba(8,14,26,.62) 48%,rgba(8,14,26,.85))":"none"}">${n}</div>${bk()}</div>${acts()}${l?numL(l):nums}`;
+const card=`${contacts(four(FAV.slice(0,3).concat([[{c:"pur",i:"DM"},"Dr. Moradi Clinic"]])))}<div style="position:absolute;z-index:6;inset:0;background:rgba(14,26,43,.38)"></div><div class="sheet"><div class="grab"></div><div style="display:flex;gap:16px;align-items:flex-end;padding:0 0 4px">${po("sara","",140,186,1).replace(/<div class="nm".*?<\/div>/,"")}<div style="font-size:26px;font-weight:700;line-height:31px;padding-bottom:8px">Sara<br>Ahmadi</div></div><div style="margin:0 -16px">${acts()}${nums}</div></div>`;
+const fade=(w,n,l)=>`<div style="height:452px;position:relative;overflow:hidden;background:${P[w]?"":tint[w.c]}">${P[w]?pic(w).replace("xMidYMid","xMidYMin").replace("0 0 300 400","0 -26 300 400").replace("<rect width=\"300\" height=\"400\"","<rect y=\"-30\" width=\"300\" height=\"440\"").replace("<svg",'<svg style="width:100%;height:100%;display:block"'):`<div style="position:absolute;inset:0 0 60px;display:flex;align-items:center;justify-content:center;font-size:170px;font-weight:700;color:rgba(255,255,255,.42)">${w.i}</div>`}<div style="position:absolute;inset:auto -2px -3px;height:193px;background:linear-gradient(rgba(255,255,255,0),rgba(255,255,255,.75) 60%,#fff 88%)"></div>${bk()}</div><div style="margin-top:-26px;position:relative;padding:0 20px;font-size:34px;line-height:40px;font-weight:700;text-align:center">${n}</div>${acts()}${l?numL(l):nums}`;
+const code=`<div style="display:flex;align-items:center;gap:12px;margin:6px 16px 10px;padding:14px 16px;border-radius:16px;background:#F1F5FE"><div style="flex:1"><div style="font-size:13px;color:#3F4A5A">Code from 30004505, just now</div><b style="font-size:32px;letter-spacing:3px">482 913</b></div><div style="height:40px;border-radius:20px;background:#1D5BD8;color:#fff;font-weight:600;font-size:16px;padding:10px 18px">Copy</div></div>`;
+const msgs=(o={})=>hd("Messages",o)+(o.mid||"")+code+EN.slice(0,o.n||6).map(x=>R(x)).join("")+tabs(0);
+const sec=(q,lead,opts)=>`<section><div class="lead"><h2>${q}</h2>${lead?`<p>${lead}</p>`:""}</div><div class="opts">${opts.join("")}</div></section>`;
+const opt=(n,rec,frames,notes)=>`<div class="opt w${frames.length}"><h3>${n}${rec?'<span class="tag">Recommended</span>':""}</h3>${frames.length?`<div class="frames">${frames.join("")}</div>`:""}<div class="notes">${notes}</div></div>`;
+const X={
+ gear:`<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">${[0,45,90,135,180,225,270,315].map(a=>`<rect x="10" y="1.5" width="4" height="6" rx="1.2" transform="rotate(${a} 12 12)"/>`).join("")}<path fill-rule="evenodd" d="M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zm0 4.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/></svg>`,
+ bars:(n,c="currentColor",s=16)=>`<svg width="${s*1.2}" height="${s}" viewBox="0 0 19 16" aria-hidden="true">${[0,1,2,3].map(i=>`<rect x="${i*5}" y="${12-i*4}" width="3.4" height="${4+i*4}" rx="1" fill="${c}" opacity="${i<n?1:.25}"/>`).join("")}</svg>`,
+ bell:(s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5a6.5 6.5 0 0 0-6.5 6.5v4L3.5 17v1.5h17V17l-2-4V9A6.500 6.500 0 0 0 12 2.500zM9.500 20a2.500 2.500 0 0 0 5 0z"/></svg>`,
+ warn:(s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3.500L22 20H2z"/><path d="M12 10v4.500M12 17.300v.2"/></svg>`,
+ down:`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5.500 12.500L12 19l6.500-6.500"/></svg>`,
+ clear:`<svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="9" fill="#9AA1AC"/><path d="M6 6l6 6M12 6l-6 6" stroke="#EEF0F3" stroke-width="1.800" stroke-linecap="round"/></svg>`,
+ chev:`<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="#C4C8CF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L6.500 7l-5 5.500"/></svg>`,
+ face:`<svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"><path d="M6 20v-6a8 8 0 0 1 8-8h6M44 6h6a8 8 0 0 1 8 8v6M58 44v6a8 8 0 0 1-8 8h-6M20 58h-6a8 8 0 0 1-8-8v-6M22 24v5M42 24v5M32 24v10c0 2-1 3-3 3M23 43c5 4.500 13 4.500 18 0"/></svg>`,
+ arch:(c="#fff")=>`<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.200" stroke-linecap="round"><path d="M3 17h18M5 17v-3M19 17v-3M5 14c2-6 12-6 14 0M9.500 17v-4.500M14.500 17v-4.500M12 17v-5.300"/></svg>`,
+ dots:(c="#fff")=>`<svg viewBox="0 0 24 24" fill="${c}">${[5,12,19].map(y=>[5,12,19].map(x=>`<circle cx="${x}" cy="${y}" r="2.200"/>`).join("")).join("")}</svg>`,
+ lnk:(c="#fff")=>`<svg viewBox="0 0 24 24"><circle cx="5.500" cy="12" r="3.600" fill="${c}"/><circle cx="18.500" cy="12" r="3.600" fill="${c}"/><path d="M9 12h6" stroke="${c}" stroke-width="2.200"/></svg>`,
+};
+const NAME="Galaxy S21";
+const glyphs=[c=>ic.ph(24).replace('width="24" height="24"',"").replace("currentColor",c),c=>ic.msg(24).replace('width="24" height="24"',"").replace('fill="none"',`fill="${c}"`).replace("currentColor",c),X.lnk,X.arch,X.dots,c=>`<svg viewBox="0 0 24 24"><text x="12" y="17" text-anchor="middle" font-size="13" font-weight="700" font-family="-apple-system,Inter,sans-serif" fill="${c}">iB</text></svg>`];
+const cols=["#34C759","#1D5BD8","#0E1A2B","#F08A24","#E0457B","#5E6AD2","#2E8C83","#FFFFFF"];
+const icon=(g,c,sz=60)=>`<div class="ai" style="width:${sz}px;height:${sz}px;border-radius:${sz*.225}px;background:${cols[c]};${c==7?"box-shadow:inset 0 0 0 1px #DADEE5":""}"><div style="width:58%;height:58%">${glyphs[g](c==7?"#0E1A2B":"#fff")}</div></div>`;
+const tabsP=on=>`<div class="tabs">${TI.map((t,i)=>`<span class="${i==on?"on":""}">${i==4?`<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="2" width="12" height="20" rx="3"/><rect x="8" y="4.500" width="8" height="13" rx="1" fill="#F9FAFB"/><circle cx="12" cy="19.700" r="1" fill="#F9FAFB"/></svg>Phone`:t[2]+t[0]}</span>`).join("")}</div>`;
+const st=(v,l,x="")=>`<div class="st"><b>${v}</b><small>${l}</small>${x}</div>`;
+const meter=(p,c="#137A4B")=>`<div class="mt"><i style="width:${p}%;background:${c}"></i></div>`;
+const pc=(o={})=>o.off?`<div class="pc off"><div class="q">${ic.link(0,"#6B7380")}</div><div><div class="pt">${NAME} is out of reach</div><div class="ps">Since 14:12. Last seen at 61%.</div></div><div class="grid">${st("61%","battery at 14:12")}${st("Irancell","SIM 1")}</div></div>`
+ :`<div class="pc"><div class="q">${ic.link(1,"#137A4B")}<span>${X.bars(o.q??4,"#137A4B",13)} ${["","Weak link","Fair link","Good link","Strong link"][o.q??4]}</span></div><div><div class="pt">${NAME} Ultra</div><div class="ps">Linked and encrypted</div></div><div class="grid">${st("78%","battery, charging",meter(78))}${st("Irancell",`SIM 1 &nbsp;${X.bars(3,"#0F4D31",10)} 4G`)}${st("96 GB","free of 256 GB",meter(62))}${st("Wi‑Fi","internet")}</div>${o.ring===0?"":`<div class="ring">${X.bell(20)} ${o.ringing?"Stop the sound":"Play a sound on it"}</div>`}</div>`;
+const tg=(l,on)=>`<div class="sr"><span>${l}</span><i class="tg ${on?"on":""}"></i></div>`;
+const sr=(l,v="",c="")=>`<div class="sr"><span style="${c?`color:${c}`:""}">${l}</span><em>${v}</em>${c?"":X.chev}</div>`;
+const grp=(...r)=>`<div class="grp">${r.join("")}</div>`;
+const K={msg:["#E8EFFD","#1D5BD8",()=>ic.msg(18)],in:["#E6F4EC","#137A4B",()=>ic.ph(18)],out:["#EEF0F3","#3F4A5A",()=>ic.ph(18)],miss:["#FDE8EB","#C4001A",()=>ic.ph(18)],code:["#F1F5FE","#1D5BD8",()=>`<b style="font-size:13px">123</b>`],away:["#FFF1E0","#A65300",()=>X.warn(18)]};
+const FEED=[["Today"],["msg","Sara Ahmadi","I’m outside the building, the blue door next to the pharmacy","14:08"],["code","30004505","Code 482 913","14:07"],["miss","Mom","Missed call","13:41"],["in","Reza Karimi","Incoming call, 4 min","11:20"],["away",NAME,"Out of reach for 3 min","09:12"],["Yesterday"],["msg","Courier","Your parcel is out for delivery between 16:00 and 19:00","19:02"],["out","Neda Jafari","Outgoing call, 12 min","17:45"],["msg","Mom","Did you eat? Call me when you’re free","13:20"]];
+const feed=(n=99)=>FEED.slice(0,n).map(f=>f.length==1?`<div class="fd">${f[0]}</div>`:`<div class="fr"><i style="background:${K[f[0]][0]};color:${K[f[0]][1]}">${K[f[0]][2]()}</i><div class="x"><b style="${f[0]=="miss"?"color:#C4001A":""}">${f[1]}</b><p>${f[2]}</p></div><span>${f[3]}</span></div>`).join("");
+const rail=()=>`<div class="rl">${FEED.map(f=>f.length==1?`<div class="rd">${f[0]}</div>`:`<div class="rr"><span>${f[3]}</span><i style="background:${K[f[0]][1]}"></i><div class="x"><b style="${f[0]=="miss"?"color:#C4001A":""}">${f[1]}</b><p>${f[2]}</p></div></div>`).join("")}</div>`;
+const hdP=(t,o={})=>`<div class="hd"><div class="pl" style="${o.gear?"justify-content:space-between":""}">${o.gear?`<span style="color:#0E1A2B;display:flex;align-items:center;height:32px">${X.gear}</span>`:""}${o.nopill?'<span style="height:32px"></span>':pill(NAME,{off:o.off})}</div><div class="t">${t}</div>${o.seg?`<div class="seg3">${o.seg.map((s,i)=>`<span class="${i==0?"on":""}">${s}</span>`).join("")}</div>`:""}</div>`;
+const sub=(t)=>`<div class="nav" style="min-height:0;padding-bottom:4px"><span class="bk">${ic.back}</span></div><div class="t" style="padding:6px 16px 10px">${t}</div>`;
+const gr=s=>`<div class="gr" style="position:absolute;inset:0;background:#F2F3F6">${s}</div>`;
+const more=`<div class="mr">All activity ${X.chev}</div>`;
+const phoneTab=(o={})=>gr(hdP("Phone",{gear:1,nopill:1})+pc(o)+(o.off?"":grp(tg("Alert me if it gets left behind",1)))+`<div class="fc">${feed(o.n||3)}${more}</div>`+tabsP(4));
+const settingsPage=gr(sub("Settings")+grp(sr("App icon",icon(0,0,28)),sr("Lock with Face ID","On"),sr("Spam filter","On"))+grp(tg("Alert me if it gets left behind",1),tg(`Quiet when the ${NAME} is on Do Not Disturb`,0))+grp(sr("Pair again"),`<div class="sr"><span style="color:#C4001A">Unlink ${NAME}</span></div>`));
+const settingsTab=gr(hdP("Settings")+`<div class="pc" style="gap:10px"><div class="q">${ic.link(1,"#137A4B")}<span>${X.bars(4,"#137A4B",13)} Strong link</span></div><div style="display:flex;justify-content:space-between;align-items:center"><div><div class="pt">${NAME} Ultra</div><div class="ps">78%, Irancell, Wi‑Fi</div></div>${X.chev.replace("#C4C8CF","#0F4D31")}</div></div>`+grp(sr("App icon",icon(0,0,28)),sr("Lock with Face ID","On"),sr("Spam filter","On"))+grp(sr("Pair again"),`<div class="sr"><span style="color:#C4001A">Unlink ${NAME}</span></div>`)+tabs(4));
+const pillPage=gr(`<div class="nav" style="min-height:0;padding-bottom:4px"><span class="bk">${ic.back}</span></div><div class="t" style="padding:6px 16px 10px">Your Android phone</div>`+pc()+grp(tg("Alert me if it gets left behind",1))+`<div class="fc">${feed(4)}${more}</div>`);
+const sheetV=msgs({pill:pill(NAME)})+`<div style="position:absolute;z-index:6;inset:0;background:rgba(14,26,43,.38)"></div><div class="sheet" style="background:#F2F3F6;padding:12px 0 34px"><div class="grab"></div>${pc()}${grp(tg("Alert me if it gets left behind",1))}</div>`;
+const actPage=(body)=>`<div class="nav" style="min-height:0;padding-bottom:4px"><span class="bk">${ic.back}</span></div><div class="t" style="padding:6px 16px 6px">Activity</div>${body}`;
+const callsAll=hdP("Calls",{seg:["Everything","Calls","Missed"]})+`<div class="fc" style="margin:0;border-radius:0">${feed()}</div>`+tabs(1);
+// icon picker
+const dock=(g,c)=>`<div class="dock">${[["#34C759",0],["#F2F3F6",1],["#1D5BD8",1]].map(()=>"").join("")}<div class="dk" style="background:linear-gradient(#63D2FF,#1D8CF8)"></div><div class="dk" style="background:linear-gradient(#FFD75E,#FF9F0A)"></div>${icon(g,c,60)}<div class="dk" style="background:linear-gradient(#B4B9C4,#7C8493)"></div></div>`;
+const pickA=gr(sub("App icon")+`<div class="pv">${icon(0,0,104)}</div>${dock(0,0)}<div class="pk">${glyphs.map((_,i)=>`<span class="${i==0?"on":""}">${icon(i,2,46)}</span>`).join("")}</div><div class="pk">${cols.map((c,i)=>`<span class="sw ${i==0?"on":""}"><i style="background:${c};${i==7?"box-shadow:inset 0 0 0 1px #C9CED6":""}"></i></span>`).join("")}</div>`);
+const READY=[[2,1],[0,0],[1,0],[0,1],[1,1],[3,2],[4,2],[5,3],[0,4],[2,5],[3,6],[5,7]];
+const pickB=gr(sub("App icon")+`<div class="gd">${READY.map((r,i)=>`<span class="${i==1?"on":""}">${icon(r[0],r[1],76)}</span>`).join("")}</div>`);
+// spam
+const SP=[{c:"num",i:""},"+98 9000 412 233","13:02","Your parcel is held at customs. Pay the fee today: bit.ly/3xPost"];
+const spRow=`<div class="row"><div class="av" style="width:48px;height:48px;background:#EEF0F3;color:#A65300">${X.warn(24)}</div><div class="x"><div class="l1"><b dir="ltr" style="color:#5B6472">${SP[1]}</b><span>${SP[2]}</span></div><div class="l2" style="flex-direction:column;gap:4px"><p style="-webkit-line-clamp:1;color:#8A93A3">${SP[3]}</p><span class="spt">Possible spam</span></div></div></div>`;
+const spamA=hd("Messages",{pill:pill(NAME)})+code+R(EN[0])+spRow+R(EN[2])+R(EN[3])+R(EN[4])+tabs(0);
+const spamChat=`<div class="nav"><span class="bk">${ic.back}</span><div class="ct"><div class="av" style="width:38px;height:38px;background:#EEF0F3;color:#A65300">${X.warn(20)}</div><b dir="ltr">${SP[1]}</b></div></div><div class="spb"><span>${X.warn(18)} Possible spam. The link is switched off.</span><b>Not spam</b></div><div class="chat"><div class="day">Today</div><div class="bub">Your parcel is held at customs. Pay the fee today: <u style="color:#8A93A3;text-decoration-style:dotted">bit.ly/3xPost</u></div><div class="tm">13:02</div></div><div class="cmp"><div>Text from SIM 1</div><i></i></div>`;
+const spamB=hd("Messages",{pill:pill(NAME)})+code+EN.slice(0,4).map(x=>R(x)).join("")+`<div class="sfr"><div class="av" style="width:48px;height:48px;background:#EEF0F3;color:#6B7380">${X.warn(24)}</div><b>Spam</b><span>3</span>${X.chev}</div>`+tabs(0);
+const spamFolder=sub("Spam")+spRow.replace('<span class="spt">Possible spam</span>',"")+`<div class="row"><div class="av" style="width:48px;height:48px;background:#EEF0F3;color:#A65300">${X.warn(24)}</div><div class="x"><div class="l1"><b style="color:#5B6472">WINNER-IR</b><span>Yesterday</span></div><div class="l2"><p style="color:#8A93A3">Congratulations! You won 50 GB of data. Claim within 24 hours: t.ly/gift</p></div></div></div><div class="row"><div class="av" style="width:48px;height:48px;background:#EEF0F3;color:#A65300">${X.warn(24)}</div><div class="x"><div class="l1"><b dir="ltr" style="color:#5B6472">+98 9300 771 204</b><span>Monday</span></div><div class="l2"><p style="color:#8A93A3">Your bank card is blocked. Confirm your details at sep-bank.co/verify</p></div></div></div>`;
+// small things
+const swipe=hd("Messages",{pill:pill(NAME)})+code+`<div style="position:relative;overflow:hidden"><div style="position:absolute;inset:0 0 0 auto;width:96px;background:#34C759;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:14px;font-weight:600">${ic.ph(24)}Call</div><div style="transform:translateX(-96px);background:#fff">${R(EN[0])}</div></div>`+EN.slice(2,6).map(x=>R(x)).join("")+tabs(0);
+const searchX=`<div class="hd"><div class="pl">${pill(NAME)}</div><div class="t">Contacts</div><div class="sf" style="color:#0E1A2B"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#6B7380" stroke-width="2"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><span style="flex:1">Re<span style="border-inline-end:2px solid #1D5BD8;margin-inline-start:1px"></span></span>${X.clear}</div></div>`+cl([["reza","Reza Karimi","+98 912 111 0003"],[{c:"olv",i:"RA"},"Reyhaneh Amini","+98 912 660 1902"]])+tabs(3);
+const bottom=nav("sara","Sara Ahmadi","+98 912 111 0001")+`<div class="chat"><div class="day">Monday</div><div class="bub o">Did the plumber come?</div><div class="tm o">10:14</div><div class="bub">Yes, he fixed the tap and checked the boiler</div><div class="bub">He says the valve needs replacing next month</div><div class="tm">10:31</div><div class="bub o">OK, I’ll order one</div><div class="tm o">10:40</div><div class="bub">Thanks!</div><div class="tm">10:41</div></div><div class="jb">${X.down}<b>2</b></div><div class="cmp"><div>Text from SIM 1</div><i></i></div>`;
+const lock=`<div style="position:absolute;inset:0;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;color:#0E1A2B">${icon(2,1,84)}<div style="font-size:28px;font-weight:700">iBridge is locked</div><div style="color:#1D5BD8;margin-top:40px">${X.face}</div><div style="height:50px;padding:0 28px;border-radius:25px;background:#1D5BD8;color:#fff;font-weight:600;font-size:17px;display:flex;align-items:center">Unlock with Face ID</div></div>`;
+const cpage=fade("sara","Sara Ahmadi",[["mobile","+98 912 111 0001"]]).replace("height:452px","height:330px")+`<div class="num"><span><small>birthday</small><span>14 March, in 101 days</span></span></div><div class="num"><span><small>notes</small><span style="font-size:15px;line-height:20px;display:block">Flat 12, 4th floor. The buzzer doesn’t work, call from downstairs.</span></span></div>`;
+const noti=`<div style="position:absolute;inset:0;background:linear-gradient(160deg,#27406E,#0E1A2B 70%)"></div><div style="position:relative;color:#fff;text-align:center;padding-top:96px"><div style="font-size:22px;font-weight:500;opacity:.9">Thursday, 3 December</div><div style="font-size:94px;font-weight:600;line-height:100px">9:41</div></div><div class="nt" style="margin-top:210px"><div class="nh">${av("sara",38)}<div class="x"><b>Sara Ahmadi</b><p>I’m outside the building, the blue door next to the pharmacy</p></div><span>now</span></div></div><div class="nt"><div class="nh">${av("mom",38)}<div class="x"><b>Mom</b><p>Did you eat? Call me when you’re free</p></div><span>13:41</span></div><div class="na"><span>Reply</span><span>Call back</span><span>Mark as read</span></div></div><div class="nt" style="background:rgba(255,241,224,.92)"><div class="nh"><div class="av" style="width:38px;height:38px;background:#A65300">${X.warn(20)}</div><div class="x"><b>${NAME} left behind?</b><p>No link since 14:12. Last seen at 61%.</p></div><span>14:17</span></div></div>`;
+// widgets
+const wS=(inner)=>`<div class="wg s">${inner}</div>`,wM=(inner)=>`<div class="wg m">${inner}</div>`;
+const wl=f=>`<div class="wr"><i style="background:${K[f[0]][0]};color:${K[f[0]][1]}">${K[f[0]][2]()}</i><div class="x"><b style="${f[0]=="miss"?"color:#C4001A":""}">${f[1]}</b><p>${f[2]}</p></div><span>${f[3]}</span></div>`;
+const wStat=`<div class="ws">${ic.link(1,"#137A4B")}<div style="margin-top:auto"><b>${NAME}</b><small>Linked</small></div><div class="wb"><span>78%</span>${meter(78)}</div></div>`;
+const wall=s=>`<div class="wall">${s}</div>`;
+const widA=wall(wS(wStat)+wM(`<div style="display:flex;gap:14px;height:100%">${wStat.replace('class="ws"','class="ws" style="width:118px;flex:none"')}<div class="wlst">${FEED.filter(f=>f.length>1).slice(0,3).map(wl).join("")}</div></div>`));
+const widB=wall(wS(`<div class="ws"><div style="display:flex;justify-content:space-between;align-items:center">${ic.link(1,"#137A4B")}<small>78%</small></div><div style="margin-top:auto"><b style="font-size:34px;line-height:36px">2</b><small style="color:#0E1A2B;font-size:14px">new texts</small><small style="color:#C4001A;font-size:14px">1 missed call</small></div></div>`)+wM(`<div class="wlst" style="height:100%">${FEED.filter(f=>f.length>1).slice(0,3).map(wl).join("")}<div style="display:flex;gap:8px;align-items:center;font-size:12px;color:#137A4B;font-weight:600;margin-top:auto">${ic.link(1,"#137A4B")} ${NAME}, 78%</div></div>`));
+const wopt=(n,rec,w,notes)=>`<div class="opt w2"><h3>${n}${rec?'<span class="tag">Recommended</span>':""}</h3>${w}<div class="notes">${notes}</div></div>`;
+const N=(...l)=>l.map(x=>`<div>${x}</div>`).join("");
+const tbl=(h,rows)=>`<div class="tbl" style="overflow-x:auto"><table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map((c,i)=>`<td data-h="${h[i]}">${c}</td>`).join("")}</tr>`).join("")}</table></div>`;
+
+document.getElementById("root").innerHTML=`
+<div class="lead"><h1>Nineteen Features</h1><p>Five screens need a choice from you. The other features have one obvious shape and are shown once, further down. Names, numbers and texts are invented; the portraits are drawn stand-ins.</p><p><b style="color:var(--fg)">Nothing here sends, deletes or blocks anything by itself.</b> A text marked as spam stays on both phones.</p></div>`
++`<section><div class="lead"><h2>How the nineteen sort out</h2></div>`+tbl(["Group","Features","Touches"],[
+ ["Small, no choice","2 swipe to call · 3 key sounds · 4 clear search · 5 jump to newest · 6 notifications · 11 Face ID lock","iPhone only"],
+ ["Your Android phone","12 link quality · 13 timeline · 14 dashboard · 15 battery, network, storage · 16 left-behind alert · 18 Do Not Disturb · 19 play a sound","both phones"],
+ ["Contacts","8 birthdays and dates · 9 notes","both phones"],
+ ["Own screens","1 app icon · 7 spam · 17 widget","iPhone only"],
+ ["Needs your answer","10 voice to text","see the questions at the end"]])+`</section>`
++sec("1. Where your Android phone lives","Link quality, battery, network, storage, the sound button and the left-behind alert belong together. Today the fifth tab is Settings and holds little more than the phone’s card.",[
+ opt("Phone tab",1,[fig(phoneTab(),"The fifth tab becomes Phone"),fig(settingsPage,"Settings move behind the gear"),fig(phoneTab({off:1,n:4}),"Out of reach: last known values")],N("<b>Good for</b> one screen that answers “how is my other phone”, one tap from anywhere. The link pill on the other tabs opens it too.","<b>Why</b> Settings is opened rarely; the phone’s state is looked at daily.","<b>Trade-off</b> Settings is one tap deeper.")),
+ opt("Page behind the pill",0,[fig(settingsTab,"Settings stays a tab"),fig(pillPage,"The pill or the card opens the page")],N("<b>Good for</b> leaving the tab bar as it is.","<b>Trade-off</b> the dashboard has no place of its own: you reach it through a small pill or through Settings.")),
+ opt("Sheet",0,[fig(sheetV,"The pill lifts a sheet")],N("<b>Good for</b> a quick glance without leaving the chat list.","<b>Trade-off</b> no room for the timeline, and a sheet is a poor home for something you use daily.")),
+])
++sec("2. The activity timeline","Texts, calls, missed calls, codes and the moments the phone was out of reach, in one list. “Notifications” here means iBridge’s own alerts, not every app’s notification on the Galaxy.",[
+ opt("Day feed",1,[fig(actPage(`<div class="fc" style="margin:0;border-radius:0">${feed()}</div>`),"Opened from “All activity” on the Phone screen")],N("<b>Good for</b> scanning by kind: the tinted glyph says text, call, missed or code before you read.","<b>Tap</b> a row opens its chat or calls back.","<b>Why</b> it reuses the rows people already know from Messages and Calls.")),
+ opt("Time rail",0,[fig(actPage(rail()),"Time on the left, a line through the day")],N("<b>Good for</b> reading the day as a sequence; denser, about two more rows per screen.","<b>Trade-off</b> the kind is only a small coloured dot, so it leans on colour.")),
+ opt("Inside Calls",0,[fig(callsAll,"A switch on top of the Calls tab")],N("<b>Good for</b> no new screen.","<b>Trade-off</b> texts inside a tab named Calls is confusing, and the Phone screen loses its recent activity.")),
+])
++sec("3. Choosing the app icon","iOS only lets an app switch between icons shipped inside it, and the name under the icon stays iBridge. The glyphs are drawn for iBridge, not copies of Apple’s.",[
+ opt("Glyph and colour",1,[fig(pickA,"Pick each on its own, preview on top")],N("<b>Good for</b> exactly what you asked: a phone on green, a bubble on blue. Six glyphs by eight colours, 48 icons.","<b>Preview</b> shows the icon as it will sit in the dock.","<b>Trade-off</b> the app grows by about 2 MB.")),
+ opt("Ready-made set",0,[fig(pickB,"Twelve finished icons")],N("<b>Good for</b> one tap, and each icon can be tuned by hand.","<b>Trade-off</b> the pair you want may not be in the set.")),
+])
++sec("4. Spam","The iPhone marks a text as possible spam from signs in it: an unknown sender with a link, a shortened or lookalike address, prize and payment wording, in English and Persian. Texts from your contacts and one-time codes are never marked.",[
+ opt("Flag in place",1,[fig(spamA,"Greyed, tagged, no sound"),fig(spamChat,"Inside: the link is off until you say “Not spam”")],N("<b>Good for</b> safety: a wrong guess is still in front of you, so a real text can’t get lost.","<b>Notification</b> arrives silently.","<b>Trade-off</b> spam still takes a row in the list.")),
+ opt("Spam folder",0,[fig(spamB,"One row under your chats"),fig(spamFolder,"The folder")],N("<b>Good for</b> a clean list when you get a lot of advertising texts.","<b>Trade-off</b> a wrongly caught text is out of sight until you open the folder.")),
+])
++`<section><div class="lead"><h2>5. The widget</h2><p>Small and medium sizes for the Home Screen. A widget can’t keep a live Bluetooth link, so it shows what the app last knew, with its time when that is old. With your free Apple ID the widget should install, but it is the one feature I must prove on your iPhone before promising it.</p></div><div class="opts">`
+ +wopt("Status first",1,widA,N("<b>Good for</b> the question a widget answers best: is it linked, and how much battery is left.","<b>Medium</b> adds the three latest items."))
+ +wopt("Activity first",0,widB,N("<b>Good for</b> seeing what you missed.","<b>Trade-off</b> the iPhone’s own notifications already do that, and counts go stale while the app sleeps."))
++`</div></section>`
++`<section><div class="lead"><h2>Same in every option</h2><p>These have one natural shape. Tell me if any should be different.</p></div><div class="opts">`
+ +opt("Messages and Contacts",0,[fig(swipe,"2 · Swipe left to call; right still pins"),fig(searchX,"4 · Clear button in both search fields"),fig(bottom,"5 · Jump to newest, with the unread count")],N("<b>Swipe to call</b> is hidden while calls can’t be relayed.","<b>Key sounds</b> (3): the standard phone tones, silent when the iPhone’s ringer switch is off."))
+ +opt("Lock, contact and alerts",0,[fig(lock,"11 · Face ID when the app opens"),fig(cpage,"8, 9 · Birthday and notes on the contact page"),fig(noti,"6, 16 · Grouped per person, with actions",{w:1})],N("<b>Lock</b> never blocks answering a call or replying from a notification.","<b>Left behind</b> (16) alerts after five minutes without a link, not on every short drop.","<b>Do Not Disturb</b> (18): while it is on there, texts arrive silently here and calls don’t ring.","<b>Play a sound</b> (19) rings the Galaxy at full volume even when it is silent, until you stop it on either phone."))
++`</div></section>`
++`<section><div class="lead"><h2>Questions for you</h2></div><ul>
+<li><b style="color:var(--fg)">Voice to text (10).</b> Texts carry no voice messages, and iBridge doesn’t do picture or audio messages yet. Did you mean a microphone in the composer that writes what you say?</li>
+<li><b style="color:var(--fg)">Where to work.</b> The iPhone can only be built by pushing to GitHub. May I open a new branch for this and push it there (not main)?</li>
+<li><b style="color:var(--fg)">Your iPhone’s install</b> expired around 2 December, so trying any of this on the phone needs a new sideload first.</li></ul></section>`
++`<section><div class="lead"><h2>What I looked at</h2></div><ul id="refs"><li><a href="https://de.pinterest.com/pin/1095993259443756651/">Pinterest: theme picker</a> and a “Choose icon” sheet (preview on top, a row of colour dots, a grid of glyphs): the shape of “Glyph and colour”.</li>
+<li><a href="https://de.pinterest.com/pin/462604193000067297/">Pinterest: sensor status screen</a>: one calm hero card, then plain rows. The Phone screen follows it and avoids a chart dashboard.</li>
+<li><a href="https://de.pinterest.com/pin/731060952057966470/">Pinterest: timeline with a rail</a> (the “Time rail” option) and day-grouped activity lists (the “Day feed” option).</li>
+<li><a href="https://de.pinterest.com/pin/117726977754049755/">Pinterest: locked with Face ID</a>: one glyph, one action.</li>
+<li><a href="https://de.pinterest.com/pin/578994095888053649/">Pinterest: status overview widget</a>: status on the left, three plain rows on the right.</li>
+<li><a href="https://invent.kde.org/network/kdeconnect-android">KDE Connect</a> and <a href="https://gitlab.com/Nulide/findmydevice">Find My Device (FMD)</a>: how open-source apps ring a silent phone (alarm sound at full volume, earlier volume restored after).</li>
+<li><a href="https://github.com/aj3423/SpamBlocker">SpamBlocker</a>, <a href="https://github.com/FossifyOrg/Messages">Fossify Messages</a>, Heimdall: on-device spam rules. iBridge starts with scored rules, with Persian letters and digits normalised first.</li>
+<li><a href="https://github.com/rileytestut/AltStore">AltStore / AltServer source</a>: a widget installs with a free Apple ID, but it uses a second of the ten app IDs per week, and its shared storage has not been proven on a phone yet.</li></ul></section>`
++`<details><summary>Notes for the build</summary><ul>
+<li>Protocol, additive: <code>status</code> gains <code>storage</code>, <code>net</code>, <code>dnd</code>; <code>contacts</code> items gain <code>dates</code> and <code>note</code>; new <code>ring</code> / <code>ring.stop</code>. Bump the contacts version in <code>Saved</code> so paired phones sync once more.</li>
+<li>Link quality from <code>readRSSI</code> every few seconds while the app is open, smoothed, four steps.</li>
+<li>Left-behind: a local notification scheduled at link loss, cancelled at relink; none after unlink or with Bluetooth off.</li>
+<li>Spam runs on the iPhone only; “Not spam” is remembered per sender.</li>
+<li>Widget: appex + app group; AltServer reads entitlements from the binary (pseudo-sign with ldid in CI) and renames the group, so read the group id from Info.plist at run time. Spike first.</li><li>No time-sensitive or communication-notification entitlement with a free Apple ID: plain local notifications only.</li><li>Icons are rendered by a script into the asset catalog; no hand-made PNGs.</li></ul></details>`;
+</script>
+<style>
+.ai{display:flex;align-items:center;justify-content:center;flex:none}.ai svg{width:100%;height:100%;display:block}
+.pc{margin:4px 16px;border-radius:22px;background:#E6F4EC;color:#0F4D31;padding:18px;display:flex;flex-direction:column;gap:14px}
+.pc.off{background:#E9EBEF;color:#0E1A2B}
+.pc .q{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600}.pc .q span{display:flex;gap:6px;align-items:center}
+.pc .pt{font-size:22px;font-weight:600;line-height:27px}.pc .ps{font-size:15px}
+.pc .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.st{background:rgba(255,255,255,.7);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.st b{font-size:17px;font-weight:600}.st small{font-size:13px;display:flex;align-items:center}
+.mt{height:4px;border-radius:2px;background:rgba(15,77,49,.16);margin-top:5px;overflow:hidden}.mt i{display:block;height:100%;border-radius:2px}
+.ring{height:48px;border-radius:24px;background:#137A4B;color:#fff;font-size:17px;font-weight:600;display:flex;gap:8px;align-items:center;justify-content:center}
+.grp{margin:14px 16px 0;background:#fff;border-radius:14px;overflow:hidden}
+.sr{min-height:48px;padding:8px 16px;display:flex;align-items:center;gap:10px;font-size:17px;border-bottom:1px solid #E3E6EB}.sr:last-child{border:0}
+.sr>span{flex:1;min-width:0}.sr em{font-style:normal;color:#6B7380;display:flex;align-items:center}
+.tg{width:51px;height:31px;border-radius:16px;background:#D5D9E0;position:relative;flex:none}.tg::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}.tg.on{background:#34C759}.tg.on::after{left:22px}
+.fc{margin:14px 16px 0;background:#fff;border-radius:14px;overflow:hidden}
+.fd{font-size:13px;font-weight:600;color:#6B7380;padding:12px 16px 4px}
+.fr{display:flex;gap:12px;align-items:center;padding:8px 16px}
+.fr>i,.wr>i{width:36px;height:36px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-style:normal}
+.fr .x,.rr .x,.wr .x,.nh .x{flex:1;min-width:0}.fr b,.rr b{font-size:16px;font-weight:600;display:block}
+.fr p,.rr p,.wr p{font-size:14px;color:#5B6472;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:none}
+.fr>span{font-size:14px;color:#6B7380;font-variant-numeric:tabular-nums}
+.mr{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-top:1px solid #E3E6EB;font-size:16px;color:#1D5BD8;font-weight:600}
+.rl{padding:0 16px;position:relative}.rl::before{content:"";position:absolute;top:36px;bottom:0;left:73px;width:2px;background:#E3E6EB}
+.rd{font-size:13px;font-weight:600;color:#6B7380;padding:12px 0 6px}
+.rr{display:flex;gap:12px;align-items:flex-start;padding:7px 0;position:relative}.rr>span{width:44px;font-size:14px;color:#6B7380;font-variant-numeric:tabular-nums;padding-top:1px;flex:none}
+.rr>i{width:12px;height:12px;border-radius:50%;flex:none;margin-top:4px;box-shadow:0 0 0 3px #fff;position:relative}
+.seg3{display:flex;background:#EEF0F3;border-radius:10px;padding:2px;font-size:14px;font-weight:600}.seg3 span{flex:1;text-align:center;padding:6px 0;border-radius:8px}.seg3 .on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.pv{display:flex;justify-content:center;padding:14px 0 18px}
+.dock{margin:0 40px 22px;height:84px;border-radius:28px;background:rgba(14,26,43,.08);display:flex;justify-content:space-around;align-items:center;padding:0 10px}.dk{width:60px;height:60px;border-radius:13.5px}
+.pk{margin:0 16px 14px;background:#fff;border-radius:14px;padding:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px 0}
+.pk span{padding:4px;border-radius:14px;border:2px solid transparent}.pk span.on{border-color:#1D5BD8}
+.pk .sw i{display:block;width:27px;height:27px;border-radius:50%}.pk .sw{border-radius:50%;padding:3px}
+.gd{display:grid;grid-template-columns:repeat(3,1fr);gap:18px 0;justify-items:center;padding:8px 16px}.gd span{padding:5px;border-radius:24px;border:3px solid transparent}.gd span.on{border-color:#1D5BD8}
+.spt{align-self:flex-start;font-size:12px;font-weight:600;color:#7A3E00;background:#FFF1E0;border-radius:6px;padding:2px 7px}
+.spb{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 16px 6px;padding:10px 12px;border-radius:12px;background:#FFF1E0;color:#7A3E00;font-size:14px}.spb span{display:flex;gap:8px;align-items:center}.spb b{color:#1D5BD8;font-weight:600;flex:none}
+.sfr{display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:17px}.sfr b{flex:1;font-weight:600}.sfr span{color:#6B7380}
+.jb{position:absolute;right:16px;bottom:104px;width:44px;height:44px;border-radius:22px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;color:#1D5BD8}
+.jb b{position:absolute;top:-6px;right:-4px;min-width:20px;height:20px;border-radius:10px;background:#1D5BD8;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center}
+.nt{position:relative;margin:8px 10px 0;border-radius:22px;background:rgba(245,246,248,.9);padding:12px 14px;color:#0E1A2B}
+.nh{display:flex;gap:10px;align-items:center}.nh b{font-size:15px;display:block}.nh p{font-size:15px;line-height:19px;max-width:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.nh>span{font-size:13px;color:#6B7380;align-self:flex-start}
+.na{display:flex;gap:6px;margin-top:10px}.na span{flex:1;text-align:center;font-size:13px;font-weight:600;padding:8px 0;border-radius:12px;background:rgba(14,26,43,.08)}
+.wall{display:flex;flex-wrap:wrap;gap:18px;padding:22px;border-radius:28px;background:linear-gradient(160deg,#3B5C94,#16233B);max-width:100%}
+.wg{border-radius:24px;background:#fff;color:#0E1A2B;padding:15px;height:158px;font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;line-height:1.25;box-sizing:border-box;min-width:0}
+.wg.s{width:158px}.wg.m{width:338px;max-width:100%}
+.ws{display:flex;flex-direction:column;height:100%;gap:6px}.ws b{font-size:16px;font-weight:600;display:block}.ws small{font-size:13px;color:#137A4B;font-weight:600;display:block}
+.wb{display:flex;flex-direction:column;font-size:13px;font-weight:600}.wb .mt{margin-top:3px}
+.wlst{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.wr{display:flex;gap:8px;align-items:center}.wr>i{width:28px;height:28px}.wr>i svg{width:14px;height:14px}.wr b{font-size:13px;font-weight:600;display:block}.wr p{font-size:12px}.wr>span{font-size:12px;color:#6B7380}
+details{color:var(--muted);font-size:14px}summary{cursor:pointer;color:var(--fg);font-weight:600;margin-bottom:10px}code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.tbl{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+</style>
