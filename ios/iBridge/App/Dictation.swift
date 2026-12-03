@@ -27,14 +27,15 @@ final class Dictation {
     func demo() { running = true }
 
     /// Asks for speech recognition and the microphone the first time, then listens; `onText` gets the words so far.
-    func start(_ onText: @escaping @MainActor (String) -> Void) {
+    /// `allowed` is asked again after the permission dialogs: a call may have started meanwhile.
+    func start(allowed: @escaping @MainActor () -> Bool, _ onText: @escaping @MainActor (String) -> Void) {
         guard !running else { return }
         SFSpeechRecognizer.requestAuthorization { status in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard status == .authorized else { return }
                     AVAudioApplication.requestRecordPermission { ok in
-                        DispatchQueue.main.async { MainActor.assumeIsolated { if ok { self.begin(onText) } } }
+                        DispatchQueue.main.async { MainActor.assumeIsolated { if ok && allowed() { self.begin(onText) } } }
                     }
                 }
             }

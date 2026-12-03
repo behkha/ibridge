@@ -11,6 +11,8 @@ final class AppLock {
 
     private(set) var enabled: Bool
     private(set) var covered: Bool
+    /// The prompt for turning the lock on is up: the switch redraws when it ends, also after a cancel.
+    private(set) var asking = false
     /// Face ID, Touch ID or none (passcode only). Read once.
     let biometry: LABiometryType
     /// The device has a passcode, so the lock can work at all.
@@ -64,10 +66,13 @@ final class AppLock {
         guard !authenticating, !demo else { return }
         authenticating = true
         prompted = true
-        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock iBridge")) { ok, _ in
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock iBridge")) { ok, error in
+            let noPasscode = (error as? LAError)?.code == .passcodeNotSet
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.authenticating = false
+                    // The passcode was removed since: nothing can unlock any more, so the lock goes rather than trapping the app.
+                    if noPasscode { self.save(false); return }
                     guard ok else { return } // the cover stays, with its button
                     self.needsAuth = false
                     self.setCovered(false)
@@ -81,8 +86,14 @@ final class AppLock {
         guard on != enabled else { return }
         guard on else { save(false); return }
         guard !demo else { enabled = true; return }
+        asking = true
         LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Lock iBridge")) { ok, _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { if ok { self.save(true) } } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.asking = false
+                    if ok { self.save(true) }
+                }
+            }
         }
     }
 
@@ -169,7 +180,7 @@ struct LockRow: View {
     @Environment(AppLock.self) private var lock
 
     var body: some View {
-        Toggle(isOn: Binding(get: { lock.enabled }, set: { lock.setEnabled($0) })) {
+        Toggle(isOn: Binding(get: { lock.enabled || lock.asking }, set: { lock.setEnabled($0) })) {
             Text(lock.rowTitle).font(.app(17)).foregroundStyle(Palette.ink)
         }
         .tint(Palette.call)

@@ -34,6 +34,7 @@ struct IBridgeApp: App {
                 .environment(store)
                 .environment(lock)
                 .environment(\.central, central)
+                .accessibilityHidden(lock.covered) // VoiceOver must not reach what the cover hides
                 .overlay { if lock.covered { LockCover(lock: lock) } }
                 .preferredColorScheme(.light)
         }
@@ -128,7 +129,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         guard let store, let central else { return }
         if store.canCall { central.calls.dial(addr, sim: sim); return }
         guard tries > 0, store.callsReady else {
-            store.alert = String(localized: "Couldn’t call. \(Fmt.isolate(store.peerName)) is out of reach.")
+            // Calls stopped being relayed since the notification came: say so; otherwise the link never came back.
+            store.alert = store.callsReady || store.peer == nil
+                ? String(localized: "Couldn’t call. \(Fmt.isolate(store.peerName)) is out of reach.")
+                : String(localized: "Calls ring on the \(Fmt.isolate(store.peerName))")
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { callBack(addr, sim: sim, tries: tries - 1) } }

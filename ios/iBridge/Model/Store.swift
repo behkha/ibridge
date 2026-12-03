@@ -172,6 +172,9 @@ final class Store {
         return y.count < 9 ? x == y : x.hasSuffix(y.suffix(9))
     }
 
+    /// A number a call can go to ("MyBank" can't).
+    static func dialable(_ addr: String) -> Bool { addr.filter(\.isNumber).count >= 3 }
+
     func contactName(for addr: String) -> String? {
         contact(for: addr)?.name
     }
@@ -337,7 +340,7 @@ final class Store {
             outbox.remove(at: i) // Android's record of a text sent from here replaces the pending copy
         }
         if notify && old == nil && s.incoming && !s.read {
-            Notify.text(s, from: s.name ?? contactName(for: s.addr) ?? s.addr, callable: callsReady)
+            Notify.text(s, from: s.name ?? contactName(for: s.addr) ?? s.addr, callable: callsReady && Self.dialable(s.addr))
         }
     }
 
@@ -363,7 +366,7 @@ final class Store {
         let isNew = calls[c.id] == nil
         calls[c.id] = c
         if notify && isNew && c.kind == "missed" && Date().timeIntervalSince(c.ts) < 600 {
-            Notify.missed(c, from: c.name ?? contactName(for: c.addr) ?? c.addr, callable: callsReady)
+            Notify.missed(c, from: c.name ?? contactName(for: c.addr) ?? c.addr, callable: callsReady && Self.dialable(c.addr))
         }
     }
 

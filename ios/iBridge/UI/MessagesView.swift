@@ -72,7 +72,7 @@ struct MessagesView: View {
     }
 
     private func callable(_ row: ThreadRow) -> Bool {
-        store.canCall && row.addr.filter(\.isNumber).count >= 3
+        store.canCall && Store.dialable(row.addr)
     }
 }
 
@@ -380,7 +380,7 @@ private struct Composer: View {
         if dictation.running { dictation.stop(); return }
         guard !store.inCall else { return }
         let before = draft
-        dictation.start { words in draft = before.isEmpty ? words : before + " " + words }
+        dictation.start(allowed: { !store.inCall && store.ringing == nil }) { words in draft = before.isEmpty ? words : before + " " + words }
     }
 }
 
@@ -397,7 +397,7 @@ private struct JumpButton: View {
                 .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
-                        Text(Fmt.digits("\(count)"))
+                        Text(Fmt.digits(count > 99 ? "99+" : "\(count)"))
                             .font(.app(12, .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
                             .background(Palette.accent, in: Capsule())
