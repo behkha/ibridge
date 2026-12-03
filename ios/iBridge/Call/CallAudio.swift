@@ -72,7 +72,8 @@ final class CallAudio: @unchecked Sendable {
         do {
             let input = engine.inputNode
             try input.setVoiceProcessingEnabled(voiceProcessing != 0)
-            if voiceProcessing != 0 { input.isVoiceProcessingBypassed = voiceProcessing == 2 }
+            // Only when asked for: an ordinary call's start touches nothing beyond switching voice processing on.
+            if voiceProcessing == 2 { input.isVoiceProcessingBypassed = true }
             let inFormat = input.outputFormat(forBus: 0)
             guard inFormat.sampleRate > 0, inFormat.channelCount > 0, inFormat.commonFormat == .pcmFormatFloat32,
                   let mono = AVAudioFormat(standardFormatWithSampleRate: inFormat.sampleRate, channels: 1),
@@ -131,7 +132,10 @@ final class CallAudio: @unchecked Sendable {
             startPump()
             startLog()
             let session = AVAudioSession.sharedInstance()
-            log.notice("audio started: mic \(Int(inFormat.sampleRate), privacy: .public) Hz × \(channels, privacy: .public), Opus 16 kHz 20 ms; session \(Int(session.sampleRate), privacy: .public) Hz, I/O \(Self.ms(session.ioBufferDuration), privacy: .public) ms, input \(Self.ms(session.inputLatency), privacy: .public) ms, output \(Self.ms(session.outputLatency), privacy: .public) ms, presentation in \(Self.ms(input.presentationLatency), privacy: .public) out \(Self.ms(self.engine.outputNode.presentationLatency), privacy: .public) ms, node in \(Self.ms(input.latency), privacy: .public) unit in \(Self.ms(input.auAudioUnit.latency), privacy: .public) ms, voice processing \(self.voiceProcessing, privacy: .public)")
+            // This line once also read the input node's own and its audio unit's latency (both 0.0). With that build a
+            // call's audio started again 0.1 s after its first start (2026-12-03) and the far side went unheard on the
+            // iPhone; whether the read caused it is not proven, so it is gone and the start is as it was before.
+            log.notice("audio started: mic \(Int(inFormat.sampleRate), privacy: .public) Hz × \(channels, privacy: .public), Opus 16 kHz 20 ms; session \(Int(session.sampleRate), privacy: .public) Hz, I/O \(Self.ms(session.ioBufferDuration), privacy: .public) ms, input \(Self.ms(session.inputLatency), privacy: .public) ms, output \(Self.ms(session.outputLatency), privacy: .public) ms, presentation in \(Self.ms(input.presentationLatency), privacy: .public) out \(Self.ms(self.engine.outputNode.presentationLatency), privacy: .public) ms, voice processing \(self.voiceProcessing, privacy: .public)")
         } catch {
             log.error("audio start failed: \(String(describing: error), privacy: .public)")
             teardown()
