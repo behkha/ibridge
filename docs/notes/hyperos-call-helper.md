@@ -236,7 +236,6 @@ other phone records, calls placed and answered over adb.
   lines. (2) A call dialed on LTE falling back to 3G while it rings: happens on working calls too. (3) The uplink
   output opening 45 ms before the HAL's "call screen device switch": true of the one silent call, but three calls with
   the wait switched off carried sound, and the fault shows with the output opened long after the switch.
-- A relayed call through the iPhone has not run on the fixed helper yet (the user was done placing calls); the probe
-  calls above are the evidence. First thing to look at on the next real call: `relay on (… mode left to the call)` on
-  the Redmi and the other phone's `level down` following the Redmi's `level … up`.
-
+- **Confirmed by the user on real calls through the iPhones, 2026-12-03: "works great on Redmi".** Keep it as it is: an
+  `explicitTx` phone never relays in MODE_CALL_REDIRECT. Anyone changing the helper's mode, mute or volume handling
+  runs the probe's `early` test with the far microphone open first (verify §2c); the rule is in REVIEW.md.
