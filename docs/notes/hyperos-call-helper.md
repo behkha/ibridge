@@ -166,7 +166,7 @@ hosting, two with the Redmi), three phone-to-phone probe calls.
   mic ring ~7, Bluetooth ~15 (7.5 average wait for a 15 ms connection event plus late events; the iPhone's write to
   Android's callback is not timed), Android's stack and decode ~7: ≈ 58 ms. `encoder holds 0`, `decoder holds 0`,
   `lag send 0/0`. The other ≈ 70 ms is a remainder somewhere between the iPhone's microphone and Android's link
-  callback; the iPhone's voice-processing input is the suspect, unproven. Ruled out: Mic Mode. iOS picks Voice
+  callback (placed the next day, below: mostly voice processing). Ruled out: Mic Mode. iOS picks Voice
   Isolation for iBridge by itself (`ideal mic mode is Voice_Isolation`); switching to Standard mid-call moved the
   median from 142 to 138 ms.
 - **The helper's queue is as short as the link allows.** Frames arrive 11 ms late at the median, 21 at the 90th
@@ -190,9 +190,17 @@ hosting, two with the Redmi), three phone-to-phone probe calls.
   November). 72–74 ms stays.
 - **MediaCodec's Opus costs ~5 ms per frame each way** (decode 4–6 ms average, 9–18 max; `OPUS_CHECK`: 980 ms for 50
   frames through both codecs). An in-process decoder would save about that. Not done: a new dependency for 5 ms.
-- **What could still be cut is on the iPhone and needs an iPhone build:** 10 ms frames (−10 ms, a protocol change), the
-  5 ms capture timer (−2.5), and one measured call with a voice-processing bypass switch to place the ≈ 70 ms (it
-  could not ship that way: no echo cancelling).
+- **Placed 2026-12-03: about 50 of the ≈ 70 ms are the iPhone's voice processing.** One call (Galaxy hosting) with the
+  iPhone's `audio.tune` `vp` switched between plays, mouth → helper median (min): on 141–150 (112–128), bypassed
+  102–105 (84–86), off 92 (74–76); far ear 585–615, 565–567, 550–573 ms. So Apple's voice processing costs ≈ 40 ms
+  as processing and ≈ 10 more for the unit itself (off also gets a 5 ms I/O buffer instead of 7.5). iOS does not report
+  it: unit and node latency read 0.0 ms, and a mic buffer's first sample is 10.5 ms old on arrival with it and 7.1
+  without (`lag capture`). The far phone lost 4.6–6.3 % of the clip's frames with it on and 0–0.2 % without: it also
+  eats part of a loudspeaker's speech (not tried with a real voice). ≈ 25 ms stay unplaced (Apple's encoder, the
+  radio).
+- **What could still be cut is on the iPhone:** without voice processing there is no echo cancelling, so it cannot
+  simply be switched off; it could be where no echo path exists (a headset or AirPods), about −50 ms there: a product
+  decision, not made. Also 10 ms frames (−10 ms, a protocol change) and the 5 ms capture timer (−2.5).
 - Rig notes: the Redmi does not answer over adb (the Galaxy does: `input keyevent KEYCODE_CALL`); its downlink record
   sometimes gives no timestamps (clock.txt then holds read-return times, and record.log says so); the network leg
   moves in 20 ms steps between plays, so compare helper-side ms, and use the far ear for the total and for lost frames.
