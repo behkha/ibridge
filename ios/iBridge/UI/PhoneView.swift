@@ -20,13 +20,6 @@ struct PhoneView: View {
     @Environment(\.central) private var central
     @Environment(\.startPairing) private var startPairing
     @State private var path: [Route] = []
-    /// Newest items shown under the card: up to three, as many as keep "All activity" clear of the tab bar at rest.
-    @State private var fit = 3
-    /// The scroll view's visible height (above the tab bar) and its content's height.
-    @State private var viewport: CGFloat = 0
-    @State private var content: CGFloat = 0
-    /// The most items known to fit; back to three when the space or the items change.
-    @State private var ceiling = 3
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -37,7 +30,7 @@ struct PhoneView: View {
                         PhoneCard().padding(.horizontal, 16).padding(.top, 4)
                         if !store.callsReady { Group14 { CallsRow() } }
                         if store.link == .linked { Group14 { LeftBehindRow() } }
-                        let items = store.activity(limit: fit)
+                        let items = store.activity(limit: 3)
                         if !items.isEmpty {
                             ActivityList(items: items, open: open) {
                                 Button { path.append(.activity) } label: {
@@ -59,13 +52,9 @@ struct PhoneView: View {
                         Group14 { SettingsRow(title: "Pair with your Android phone", color: Palette.accent, action: startPairing) }
                     }
                 }
-                // Measured without the bottom padding: the tab bar's safe area already keeps a margin above the bar.
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { content = $0; refit() }
+                // The tab bar's safe area keeps the last row scrollable clear of the bar; at rest the feed may run under it.
                 .padding(.bottom, 14)
-                .onChange(of: store.activity(limit: 3).map(\.id)) { ceiling = 3; refit() }
             }
-            // Whether or not the scroll view's frame runs under the bars, this is the part between them.
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom }) { viewport = $0; ceiling = 3; refit() }
             .background(Palette.groupedBg)
             .navigationTitle("Phone")
             .toolbar(.hidden, for: .navigationBar)
@@ -90,14 +79,6 @@ struct PhoneView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
-    }
-
-    /// One item fewer while the content runs under the tab bar (never under one), and that count becomes the ceiling;
-    /// one more while there is room for a row, up to the ceiling. A measure taken mid-layout can't leave it short for good.
-    private func refit() {
-        guard viewport > 0 else { return }
-        if content > viewport + 0.5, fit > 1 { fit -= 1; ceiling = fit }
-        else if viewport - content > 44, fit < ceiling { fit += 1 }
     }
 
     /// A text opens its chat; a call its contact, or calls back when the number has no contact.
@@ -349,20 +330,8 @@ private struct ActivityRow: View {
     var item: Activity
 
     var body: some View {
-        let (fill, tint) = colors
         HStack(spacing: 12) {
-            Group {
-                switch item.kind {
-                case .code: Text(Fmt.digits("123")).font(.system(size: 13, weight: .bold))
-                case .text: Image(systemName: "message.fill").font(.system(size: 16))
-                case .away: Image(systemName: "exclamationmark.triangle").font(.system(size: 16, weight: .semibold))
-                default: Image(systemName: "phone.fill").font(.system(size: 16))
-                }
-            }
-            .foregroundStyle(tint)
-            .frame(width: 36, height: 36)
-            .background(fill, in: Circle())
-            .accessibilityHidden(true)
+            ActivityGlyph(kind: item.kind, size: 36)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.app(16, .semibold)).foregroundStyle(item.kind == .missed ? Palette.missed : Palette.ink).lineLimit(1)
                 Text(item.line).font(.app(14)).foregroundStyle(Palette.preview).lineLimit(1)
@@ -373,17 +342,6 @@ private struct ActivityRow: View {
         .padding(.horizontal, 16).padding(.vertical, 8)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-    }
-
-    private var colors: (Color, Color) {
-        switch item.kind {
-        case .text: (Color(hex: 0xE8EFFD), Palette.accent)
-        case .code: (Palette.codeBg, Palette.accent)
-        case .callIn: (Palette.linkedBg, Palette.linked)
-        case .callOut: (Palette.field, Palette.caption)
-        case .missed: (Color(hex: 0xFDE8EB), Palette.missed)
-        case .away: (Palette.awayBg, Palette.away)
-        }
     }
 }
 

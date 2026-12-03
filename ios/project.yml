@@ -20,10 +20,17 @@ targets:
     platform: iOS
     sources:
       - path: iBridge
+        excludes: [iBridge.entitlements]
+      # The widget's snapshot model, group resolver and views: the demo scenarios draw the widget inside the app.
+      - path: Shared
+    dependencies:
+      - target: iBridgeWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.ibridge.ios
         PRODUCT_NAME: iBridge
+        # Not signed here (CODE_SIGNING_ALLOWED NO): CI embeds this file in the ipa's binary for AltServer (build.yml).
+        CODE_SIGN_ENTITLEMENTS: iBridge/iBridge.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # The 48 alternates `AppIcon-<glyph>-<colour>` rendered by tools/app-icons: actool lists every icon set in the
         # catalog under CFBundleAlternateIcons.
@@ -40,12 +47,51 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         # audio: a call's sound keeps flowing with the screen locked. voip: CallKit refuses to report incoming calls without it.
         UIBackgroundModes: [bluetooth-central, audio, voip]
+        # The widget opens the Phone tab with ibridge://phone.
+        CFBundleURLTypes:
+          - CFBundleURLName: app.ibridge.ios
+            CFBundleURLSchemes: [ibridge]
         NSBluetoothAlwaysUsageDescription: iBridge talks to your Android phone over Bluetooth to bring its texts and calls here.
         NSCameraUsageDescription: iBridge scans the pairing code shown on your Android phone.
         NSMicrophoneUsageDescription: iBridge carries your voice to the Android phone during a call, and hears what you dictate into a text.
         NSSpeechRecognitionUsageDescription: iBridge turns what you dictate into the text you are writing. When your iPhone can't do it by itself, Apple's servers do.
         NSFaceIDUsageDescription: iBridge uses Face ID to lock the app when you turn that on.
         UIAppFonts: [Vazirmatn-Regular.ttf, Vazirmatn-Medium.ttf, Vazirmatn-SemiBold.ttf, Vazirmatn-Bold.ttf]
+  # "Status first" (contract stage 4): reads the snapshot the app writes to the App Group. Only ios/Shared and the
+  # theme from the app: no Bluetooth or call code. The bundle id must start with the app's (AltServer renames both).
+  iBridgeWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes: [iBridgeWidget.entitlements]
+      - path: Shared
+      - path: iBridge/UI/Theme.swift
+      - path: iBridge/Resources/Localizable.xcstrings
+      # Persian: the two weights the widget draws (downloaded by CI before xcodegen, as for the app).
+      - path: iBridge/Resources/Vazirmatn-Regular.ttf
+        optional: true
+        buildPhase: resources
+      - path: iBridge/Resources/Vazirmatn-SemiBold.ttf
+        optional: true
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.ibridge.ios.widget
+        PRODUCT_NAME: iBridgeWidget
+        CODE_SIGN_ENTITLEMENTS: Widget/iBridgeWidget.entitlements
+        SKIP_INSTALL: "YES"
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: iBridge
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, fa]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts: [Vazirmatn-Regular.ttf, Vazirmatn-SemiBold.ttf]
   # Not a test suite: it drives the one screen launch arguments can't reach (a row swiped open) and saves CI screenshots.
   iBridgeShots:
     type: bundle.ui-testing

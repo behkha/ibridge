@@ -8,6 +8,8 @@ import SwiftUI
 @MainActor
 final class AppLock {
     private static let key = "lock-enabled"
+    /// Read by the widget's snapshot writer: no message text on the Home Screen while the lock is on.
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
 
     private(set) var enabled: Bool
     private(set) var covered: Bool
@@ -106,6 +108,7 @@ final class AppLock {
         needsAuth = false
         setCovered(false)
         UserDefaults.standard.set(on, forKey: Self.key)
+        store.widgetSoon()
     }
 
     private func setCovered(_ on: Bool) {

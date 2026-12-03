@@ -34,6 +34,8 @@ struct RootView: View {
             case nil: break
             }
         }
+        // The widget: a tap opens the Phone tab.
+        .onOpenURL { url in if url.scheme == "ibridge", url.host() == "phone" { store.request = .phone } }
         .alert(store.alert ?? "", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
             Button("OK", role: .cancel) {}
         }

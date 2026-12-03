@@ -1,30 +1,5 @@
 import SwiftUI
 
-/// Two dots joined by a line: solid when linked, broken and hollow when not.
-struct LinkGlyph: View {
-    var linked: Bool
-    var color: Color
-
-    var body: some View {
-        Canvas { ctx, size in
-            let y = size.height / 2
-            if linked {
-                ctx.fill(Path(ellipseIn: CGRect(x: 1, y: y - 4, width: 8, height: 8)), with: .color(color))
-                ctx.fill(Path(ellipseIn: CGRect(x: 21, y: y - 4, width: 8, height: 8)), with: .color(color))
-                ctx.stroke(Path { $0.move(to: .init(x: 9, y: y)); $0.addLine(to: .init(x: 21, y: y)) }, with: .color(color), lineWidth: 2)
-            } else {
-                let s = StrokeStyle(lineWidth: 2)
-                ctx.stroke(Path(ellipseIn: CGRect(x: 1, y: y - 4, width: 8, height: 8)), with: .color(color), style: s)
-                ctx.stroke(Path(ellipseIn: CGRect(x: 21, y: y - 4, width: 8, height: 8)), with: .color(color), style: s)
-                ctx.stroke(Path { $0.move(to: .init(x: 9, y: y)); $0.addLine(to: .init(x: 13, y: y)) }, with: .color(color), style: s)
-                ctx.stroke(Path { $0.move(to: .init(x: 17, y: y)); $0.addLine(to: .init(x: 21, y: y)) }, with: .color(color), style: s)
-            }
-        }
-        .frame(width: 30, height: 12)
-        .accessibilityHidden(true)
-    }
-}
-
 /// Top-right status: green with the phone's name when linked, grey "Out of reach" when not.
 struct LinkPill: View {
     @Environment(Store.self) private var store
@@ -92,21 +67,6 @@ struct LinkPill: View {
         case .connecting: String(localized: "Connecting to \(store.peerName)")
         case .unpaired: String(localized: "Pair with your Android phone")
         }
-    }
-}
-
-/// A bar's filled part, from the leading edge (right in Persian).
-struct ProgressFill: View {
-    var value: Double
-    var color: Color
-    var round: CGFloat = 0
-
-    var body: some View {
-        GeometryReader { g in
-            UnevenRoundedRectangle(bottomTrailingRadius: round, topTrailingRadius: round).fill(color).frame(width: g.size.width * value)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityHidden(true)
     }
 }
 

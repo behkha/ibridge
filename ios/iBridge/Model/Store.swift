@@ -109,6 +109,8 @@ final class Store {
     }
 
     var isDemo = false
+    /// Writes the widget's snapshot (`WidgetFeed.swift`).
+    @ObservationIgnored let widget = WidgetFeed()
     /// Demo only: the conversation to open on launch.
     var demoThread: String?
     /// Demo only: the contact page to open on launch.
@@ -155,6 +157,7 @@ final class Store {
 
     private func linkChanged(from old: LinkState) {
         guard link != old else { return }
+        widgetSoon()
         let relaunchedDrop = wasLinked && old == .connecting && link != .connecting && link != .linked
         if link != .connecting { wasLinked = false }
         switch link {
@@ -363,6 +366,7 @@ final class Store {
         let started = ContinuousClock.now
         pages.forEach(page)
         saveSoon()
+        widgetSoon()
         log.notice("stored \(pages.count, privacy: .public) pages of texts in \((ContinuousClock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms")
         if !pendingRead.isEmpty { onOutbox?() }
     }
@@ -449,6 +453,7 @@ final class Store {
         }
         if m.str("t") == "page", m.bool("more") == true { saveSoon() } else { save() }
         if !pendingRead.isEmpty { onOutbox?() }
+        widgetSoon()
     }
 
     private func insert(_ s: SMS, notify: Bool) {
@@ -610,6 +615,7 @@ final class Store {
             dataOwner = p.publicKey
         }
         save()
+        widgetSoon()
     }
 
     func unpair() {
@@ -627,6 +633,7 @@ final class Store {
         audioState = "setup"
         PeerStore.save(nil)
         save() // what was queued for that phone is gone for good
+        widgetSoon()
     }
 
     // MARK: persistence
@@ -682,6 +689,7 @@ final class Store {
         // Away when the app was last running: it still is until the link is live, since the time the link went.
         if peer != nil, let a = s.awaySince { awaySince = a; link = .outOfReach(since: a) }
         showRuns()
+        widgetSoon() // a first snapshot after an update brings the widget
     }
 
     private static let disk = DispatchQueue(label: "app.ibridge.store")

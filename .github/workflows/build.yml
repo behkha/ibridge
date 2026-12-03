@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tools
-        run: brew install xcodegen
+        run: brew install xcodegen ldid
       - name: Persian font (Vazirmatn, OFL)
         run: |
           for w in Regular Medium SemiBold Bold; do
@@ -91,6 +91,20 @@ jobs:
               shot "${s#*:}$sfx" "${s%%:*}" "$lang" "$loc"
             done
           done
+      # Stage 4 (F4 section 5, "Status first"): the widget's views drawn inside the app at the widget sizes (WidgetKit can't be
+      # launched with -demo), small and medium. The Phone tab at rest is F4-phone above. Same simulator.
+      - name: Screenshots (stage 4)
+        run: |
+          shot() {
+            xcrun simctl terminate booted app.ibridge.ios 2>/dev/null || true
+            xcrun simctl launch booted app.ibridge.ios -demo "$2" -AppleLanguages "($3)" -AppleLocale "$4"
+            sleep 7
+            xcrun simctl io booted screenshot "screenshots/F4-$1.png"
+          }
+          for l in "en en_US" "fa fa_IR"; do
+            set -- $l; lang=$1; loc=$2; if [ "$lang" = fa ]; then sfx=-fa; else sfx=; fi
+            for s in widget-small widget-medium; do shot "$s$sfx" "$s" "$lang" "$loc"; done
+          done
       # The swipe needs a real gesture: a UI-driving bundle (ios/Shots) saves F4-swipe(-fa).png. Never fails the build.
       - name: Screenshots (swipe to call)
         continue-on-error: true
@@ -104,7 +118,7 @@ jobs:
         with:
           name: ios-screenshots
           path: screenshots/
-      # Unsigned device build. Sideloadly (or Xcode) signs it with the user's free Apple ID at install time.
+      # Unsigned device build. AltServer signs it with the user's free Apple ID at install time.
       - name: Build unsigned iPhone app (.ipa)
         run: |
           xcodebuild -project ios/iBridge.xcodeproj -scheme iBridge -configuration Release \
@@ -112,12 +126,47 @@ jobs:
             -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > device.log 2>&1 \
             || { grep -E "error:" device.log | head -40; tail -30 device.log; exit 1; }
           mkdir -p Payload && cp -R build-device/Build/Products/Release-iphoneos/iBridge.app Payload/
+          # Safety net: the app as it installed through stage 3, without the widget and with no signature (so no App Group).
+          mkdir -p nowidget/Payload && cp -R Payload/iBridge.app nowidget/Payload/ && rm -rf nowidget/Payload/iBridge.app/PlugIns
+          (cd nowidget && zip -qry ../iBridge-unsigned-nowidget.ipa Payload)
+          # AltServer reads each bundle's wanted entitlements from its binary (AltSign ldid::Entitlements) and keeps only
+          # those: ad-hoc sign the widget first, then the app, each with its own file (no --deep). It re-signs both itself.
+          codesign -f -s - --entitlements ios/Widget/iBridgeWidget.entitlements Payload/iBridge.app/PlugIns/iBridgeWidget.appex
+          codesign -f -s - --entitlements ios/iBridge/iBridge.entitlements Payload/iBridge.app
           zip -qry iBridge-unsigned.ipa Payload
-          ls -la iBridge-unsigned.ipa
+          ls -la iBridge-unsigned.ipa iBridge-unsigned-nowidget.ipa
+      # Proof of what AltServer will find in each ipa: entitlements as codesign and as ldid (AltSign's reader) see them,
+      # the extensions, the widget's NSExtension and the versions (the widget's must match the app's).
+      - name: Bundles and entitlements in the ipas
+        run: |
+          for b in Payload/iBridge.app Payload/iBridge.app/PlugIns/iBridgeWidget.appex nowidget/Payload/iBridge.app; do
+            exe="$b/$(plutil -extract CFBundleExecutable raw "$b/Info.plist")"
+            echo "== $b"
+            echo "id $(plutil -extract CFBundleIdentifier raw "$b/Info.plist") version $(plutil -extract CFBundleShortVersionString raw "$b/Info.plist") ($(plutil -extract CFBundleVersion raw "$b/Info.plist"))"
+            echo "-- codesign -d --entitlements"; { codesign -d --entitlements - --xml "$exe" 2>&1 || true; } | tee ent.txt; echo
+            echo "-- ldid -e"; ldid -e "$exe" 2>&1 | tee ldid.txt || true
+            if [ "${b#nowidget}" = "$b" ]; then
+              grep -q "group.app.ibridge.ios" ent.txt && grep -q "group.app.ibridge.ios" ldid.txt || { echo "missing app group in $b"; exit 1; }
+            elif grep -q "application-groups" ldid.txt; then echo "the no-widget app must carry no group"; exit 1; fi
+          done
+          echo "-- PlugIns"; ls -la Payload/iBridge.app/PlugIns; ls nowidget/Payload/iBridge.app/PlugIns 2>&1 || true
+          echo "-- widget NSExtension"; plutil -extract NSExtension json -o - Payload/iBridge.app/PlugIns/iBridgeWidget.appex/Info.plist; echo
+          plutil -extract UIAppFonts json -o - Payload/iBridge.app/PlugIns/iBridgeWidget.appex/Info.plist; echo
+          ls Payload/iBridge.app/PlugIns/iBridgeWidget.appex
+          echo "-- URL types"; plutil -extract CFBundleURLTypes json -o - Payload/iBridge.app/Info.plist; echo
+          test "$(plutil -extract CFBundleShortVersionString raw Payload/iBridge.app/Info.plist)" = "$(plutil -extract CFBundleShortVersionString raw Payload/iBridge.app/PlugIns/iBridgeWidget.appex/Info.plist)"
+          test "$(plutil -extract CFBundleVersion raw Payload/iBridge.app/Info.plist)" = "$(plutil -extract CFBundleVersion raw Payload/iBridge.app/PlugIns/iBridgeWidget.appex/Info.plist)"
+          codesign --verify --verbose=2 Payload/iBridge.app
+          du -sk Payload/iBridge.app/PlugIns/iBridgeWidget.appex | xargs echo "widget size (KB):"
+          ls -la iBridge-unsigned.ipa iBridge-unsigned-nowidget.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: ios-ipa-unsigned
           path: iBridge-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa-unsigned-nowidget
+          path: iBridge-unsigned-nowidget.ipa
       # The icons really are in both apps: 48 alternates in Info.plist and in Assets.car, the primary one too.
       - name: App icons in the bundles
         run: |

@@ -30,13 +30,15 @@ struct IBridgeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(tab: firstTab)
-                .environment(store)
-                .environment(lock)
-                .environment(\.central, central)
-                .accessibilityHidden(lock.covered) // VoiceOver must not reach what the cover hides
-                .overlay { if lock.covered { LockCover(lock: lock) } }
-                .preferredColorScheme(.light)
+            Group {
+                if let shown = Demo.widgetScenario { WidgetDemo(medium: shown == "widget-medium") } else { RootView(tab: firstTab) }
+            }
+            .environment(store)
+            .environment(lock)
+            .environment(\.central, central)
+            .accessibilityHidden(lock.covered) // VoiceOver must not reach what the cover hides
+            .overlay { if lock.covered { LockCover(lock: lock) } }
+            .preferredColorScheme(.light)
         }
         .onChange(of: scenePhase, initial: true) { _, p in lock.phase(p) }
     }

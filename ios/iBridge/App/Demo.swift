@@ -9,9 +9,13 @@ import UIKit
 /// Stage 3: spam (Messages with a possible-spam row), spam-chat (its conversation with the banner), icon (the app icon
 /// picker, pushed from Settings); settings and icon show the handset on green as the chosen icon, as the mockup does.
 /// Android relays calls in all of them (call key, blue call-back icons) except keypad-text and settings (the Settings row).
+/// Stage 4: widget-small, widget-medium (the widget's own views at its sizes on a wallpaper: WidgetKit can't be launched).
 /// No Bluetooth, no persistence.
 enum Demo {
     struct Scenario { var name: String; var tab: Int }
+
+    /// The widget scenario, if this launch is one.
+    static var widgetScenario: String? { scenario().map(\.name).flatMap { $0.hasPrefix("widget") ? $0 : nil } }
 
     static func scenario() -> Scenario? {
         guard let name = UserDefaults.standard.string(forKey: "demo") else { return nil }
@@ -163,7 +167,7 @@ enum Demo {
         if s.name == "conversation" { store.demoThread = "+989121110001" }
         if s.name == "contacts-search" { store.demoQuery = fa ? "ر" : "Re" }
         // Stage 2: the Phone tab, its pages, and a contact's birthday and notes (mockup F4, sections 1, 2, "Same in every option").
-        if ["phone", "phone-offline", "settings", "activity"].contains(s.name) {
+        if ["phone", "phone-offline", "settings", "activity", "widget-small", "widget-medium"].contains(s.name) {
             store.status = PhoneStatus(battery: 78, charging: true, sims: [.init(sim: 1, carrier: "Irancell", signal: 3)], perms: [:], name: "Pixel 8a",
                                        storage: .init(free: 96_000_000_000, total: 256_000_000_000), net: "wifi", dnd: false)
             store.statusAt = today(14, 12)

@@ -2,7 +2,7 @@ import Foundation
 
 /// One row of the Phone tab's day feed (contract stage 2, feature 13), built on the iPhone from what it stores.
 struct Activity: Identifiable, Equatable {
-    enum Kind { case text, code, callIn, callOut, missed, away }
+    typealias Kind = ActivityKind
     var id: String
     var kind: Kind
     var title: String

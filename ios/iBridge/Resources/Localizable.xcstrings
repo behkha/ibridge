@@ -1610,6 +1610,56 @@
           }
         }
       }
+    },
+    "Linked": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متصل"
+          }
+        }
+      }
+    },
+    "Out of reach since %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دور از دسترس از %@"
+          }
+        }
+      }
+    },
+    "as of %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به‌روز تا %@"
+          }
+        }
+      }
+    },
+    "Open iBridge": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iBridge را باز کنید"
+          }
+        }
+      }
+    },
+    "One-time code": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کد یک‌بارمصرف"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
