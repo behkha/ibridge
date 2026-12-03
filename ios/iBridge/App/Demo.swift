@@ -4,6 +4,8 @@ import UIKit
 /// Scenarios: messages, calls, calls-offline, conversation, keypad, keypad-text, contacts, settings, pairing, pairing-code.
 /// Stage 1 of the nineteen features (F4): contacts-search (clear button), jump (scrolled up, 2 new), lock (the cover),
 /// dictating (the composer listening). The swipe to call is driven by `ios/Shots`, not a scenario.
+/// Stage 2: phone (the Phone tab linked), phone-offline (out of reach), settings (the Settings page behind the gear),
+/// activity (All activity), contacts-birthday (a contact page with a birthday and notes).
 /// Android relays calls in all of them (call key, blue call-back icons) except keypad-text and settings (the Settings row).
 /// No Bluetooth, no persistence.
 enum Demo {
@@ -11,7 +13,7 @@ enum Demo {
 
     static func scenario() -> Scenario? {
         guard let name = UserDefaults.standard.string(forKey: "demo") else { return nil }
-        let tabs = ["calls": 1, "keypad": 2, "contacts": 3, "settings": 4]
+        let tabs = ["calls": 1, "keypad": 2, "contacts": 3, "settings": 4, "phone": 4, "activity": 4]
         return Scenario(name: name, tab: tabs.first { name.hasPrefix($0.key) }?.value ?? 0)
     }
 
@@ -69,6 +71,7 @@ enum Demo {
             }
         }
         store.latestCode = OneTimeCode(sms: "2", code: "482913", from: "30004505", ts: Date())
+        store.messages["2"]?.code = "482913"
 
         let calls: [(String, String, Date, Int)] = [
             ("Mom", "missed", today(13, 55), 2), ("Sara Ahmadi", "in", today(12, 30), 2),
@@ -83,7 +86,7 @@ enum Demo {
                 c += 1
                 let isNumber = name.hasPrefix("+")
                 store.calls["\(c)"] = Call(id: "\(c)", addr: isNumber ? name : name, name: isNumber ? nil : name, kind: kind,
-                                           ts: ts.addingTimeInterval(Double(-i * 60)), dur: 0, sim: sim)
+                                           ts: ts.addingTimeInterval(Double(-i * 60)), dur: kind == "in" ? 240 : kind == "out" ? 720 : 0, sim: sim)
             }
         }
         // Earlier turns of the Sara thread, for the conversation screen.
@@ -157,6 +160,30 @@ enum Demo {
         if s.name == "contacts-plain" { store.demoContact = "c4" }
         if s.name == "conversation" { store.demoThread = "+989121110001" }
         if s.name == "contacts-search" { store.demoQuery = fa ? "ر" : "Re" }
+        // Stage 2: the Phone tab, its pages, and a contact's birthday and notes (mockup F4, sections 1, 2, "Same in every option").
+        if ["phone", "phone-offline", "settings", "activity"].contains(s.name) {
+            store.status = PhoneStatus(battery: 78, charging: true, sims: [.init(sim: 1, carrier: "Irancell", signal: 3)], perms: [:], name: "Pixel 8a",
+                                       storage: .init(free: 96_000_000_000, total: 256_000_000_000), net: "wifi", dnd: false)
+            store.statusAt = today(14, 12)
+            store.rssi = -55
+            store.leftBehindAlert = true
+            store.awayLog = [AwayPeriod(from: today(9, 12), to: today(9, 15))]
+        }
+        if s.name == "phone-offline" {
+            store.status?.battery = 61
+            store.status?.charging = false
+            store.link = .outOfReach(since: today(14, 12))
+        }
+        if s.name == "settings" || s.name == "activity" { store.demoPage = s.name }
+        if s.name == "contacts-birthday" {
+            store.demoContact = "c0"
+            let soon = cal.date(byAdding: .day, value: 12, to: Date())!
+            let g = Calendar(identifier: .gregorian) // the wire's dates are Gregorian; Persian's own calendar is not
+            let md = String(format: "--%02d-%02d", g.component(.month, from: soon), g.component(.day, from: soon))
+            store.contacts[0].dates = [.init(d: md, kind: "birthday")]
+            store.contacts[0].note = fa ? "واحد ۱۲، طبقه چهارم. زنگ خراب است، از پایین زنگ بزن."
+                : "Flat 12, 4th floor. The buzzer doesn’t work, call from downstairs."
+        }
         if s.name == "jump" { store.demoThread = "+989121110001"; store.demoJump = 2 }
         if s.name == "dictating" {
             store.demoThread = "+989121110001"

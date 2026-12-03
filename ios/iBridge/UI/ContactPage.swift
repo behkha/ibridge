@@ -2,10 +2,12 @@ import SwiftUI
 
 // Approved "Fading poster" and "Phone-app posters" (design/mockups/F3-Features.html).
 
-/// Where a tab's stack can go: a conversation, or a contact's page.
+/// Where a tab's stack can go: a conversation, a contact's page, or the Phone tab's Settings and All activity.
 enum Route: Hashable {
     case chat(Chat)
     case contact(String)
+    case settings
+    case activity
 }
 
 private struct OpenRouteKey: EnvironmentKey {
@@ -27,6 +29,8 @@ extension View {
                 switch r {
                 case .chat(let c): ConversationView(chat: c)
                 case .contact(let id): ContactPage(id: id)
+                case .settings: SettingsPage()
+                case .activity: ActivityPage()
                 }
             }
             .environment(\.openRoute) { path.wrappedValue.append($0) }
@@ -154,6 +158,10 @@ struct ContactPage: View {
                     }
                     .buttonStyle(.plain)
                 }
+                ForEach(Array((c.dates ?? []).enumerated()), id: \.offset) { _, d in
+                    if let value = ContactDates.text(d) { info(ContactDates.label(d), value) }
+                }
+                if let note = c.note { info(String(localized: "notes"), note, size: 15) }
             }
         }
         .flatTop()
@@ -171,6 +179,19 @@ struct ContactPage: View {
         }
         .onAppear { central?.wantPhoto(c) }
         .onChange(of: c.photo) { central?.wantPhoto(c) }
+    }
+
+    /// A birthday, another date or the notes: label on top, value selectable (contract stage 2, features 8 and 9).
+    private func info(_ label: String, _ value: String, size: CGFloat = 17) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.app(13)).foregroundStyle(Palette.secondary)
+            Text(value).font(.app(size)).foregroundStyle(Palette.ink).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.separator).frame(height: 1) }
+        .accessibilityElement(children: .combine)
     }
 
     private func pick(_ purpose: Purpose, _ c: Contact) {

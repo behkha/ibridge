@@ -29,6 +29,9 @@ enum Palette {
     static let camera = Color(hex: 0x1B2330)
     static let scanned = Color(hex: 0x3DDC97)
     static let groupedBg = Color(hex: 0xF2F3F6)
+    /// The Phone tab's card (F4): its text while linked, its fill while not.
+    static let linkedCardInk = Color(hex: 0x0F4D31)
+    static let awayCard = Color(hex: 0xE9EBEF)
     static let tints: [Color] = [0x5E6AD2, 0xC2569B, 0x2E8C83, 0xB0702A, 0x6A7B2E].map { Color(hex: $0) }
 }
 

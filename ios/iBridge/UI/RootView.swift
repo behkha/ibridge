@@ -16,10 +16,11 @@ struct RootView: View {
                 .tabItem { Label("Keypad", systemImage: "circle.grid.3x3") }.tag(2)
             ContactsView(onPill: pill)
                 .tabItem { Label("Contacts", systemImage: "person.crop.circle") }.tag(3)
-            SettingsView(onPill: pill, onPair: { pairing = true })
-                .tabItem { Label("Settings", systemImage: "gearshape") }.tag(4)
+            PhoneView()
+                .tabItem { Label("Phone", systemImage: "iphone.homebutton") }.tag(4)
         }
         .environment(\.symbolVariants, .none)
+        .environment(\.startPairing) { pairing = true }
         .tint(Palette.accent)
         .fullScreenCover(isPresented: $pairing) { PairingView() }
         .onAppear { if store.peer == nil { pairing = true } } // demo: only the pairing scenarios have no peer
@@ -29,6 +30,7 @@ struct RootView: View {
             switch r {
             case .chat?: tab = 0
             case .calls?: tab = 1; store.request = nil
+            case .phone?: tab = 4; store.request = nil
             case nil: break
             }
         }

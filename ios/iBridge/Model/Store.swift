@@ -8,9 +8,33 @@ import UserNotifications
 @Observable
 @MainActor
 final class Store {
-    var link: LinkState = .unpaired
+    var link: LinkState = .unpaired { didSet { linkChanged(from: oldValue) } }
     var peer: PairedPeer?
     var status: PhoneStatus?
+    /// When the last `status` came: the out-of-reach card shows the battery it last knew, with this time. Kept on disk.
+    var statusAt: Date?
+    /// Start of the stretch without a link going on now (out of reach, or reconnecting); kept over a relaunch.
+    var awaySince: Date?
+    /// Stretches without a link of a minute or more, oldest first, the last 200 (the Phone tab's activity).
+    var awayLog: [AwayPeriod] = []
+    /// This iPhone's Bluetooth is on. Set by the central; a link lost to it off is not "left behind".
+    var bluetoothOn = true { didSet { if !bluetoothOn { Notify.cancelLeftBehind() } } }
+    /// The last `ringing` from Android said its sound plays (PROTOCOL.md "Find my phone").
+    var phoneSound = false
+    /// A `ring` went out and its `ringing` hasn't come yet.
+    var phoneSoundAsked = false
+    /// The link's signal, smoothed (dBm); nil while not linked or not measured yet. Set by the central.
+    var rssi: Double?
+    /// Settings toggles, off by default.
+    var leftBehindAlert = UserDefaults.standard.bool(forKey: "left-behind") {
+        didSet {
+            if !isDemo { UserDefaults.standard.set(leftBehindAlert, forKey: "left-behind") }
+            if !leftBehindAlert { Notify.cancelLeftBehind() }
+        }
+    }
+    var followDND = UserDefaults.standard.bool(forKey: "follow-dnd") {
+        didSet { if !isDemo { UserDefaults.standard.set(followDND, forKey: "follow-dnd") } }
+    }
     var messages: [String: SMS] = [:]
     var calls: [String: Call] = [:]
     var contacts: [Contact] = [] { didSet { byDigits = nil } }
@@ -21,8 +45,9 @@ final class Store {
     var pendingStars: [String: Bool] = [:]
     /// A contacts sync asked for and not finished; kept over a lost link.
     var contactsDue = false
-    /// 1: synced with stars and photo keys. An older list is fetched once more.
+    /// Which contact fields the stored list has: 1 stars and photo keys, 2 dates and notes. An older list is fetched once more.
     var contactsVersion = 0
+    static let contactsVersionNow = 2
     var latestCode: OneTimeCode?
     var ringing: (id: String, addr: String, name: String?)?
     var pairingError: String?
@@ -66,6 +91,7 @@ final class Store {
     enum Request: Equatable {
         case chat(String)
         case calls
+        case phone
     }
 
     /// `status.audio` (PROTOCOL.md 8): `ready`, `setup`, `off` or `unsupported`; a missing one means `setup`.
@@ -87,6 +113,8 @@ final class Store {
     var demoJump: Int?
     /// Demo only: the composer is dictating these words.
     var demoDictation: String?
+    /// Demo only: the Phone tab opens this page ("settings" or "activity").
+    var demoPage: String?
 
     // MARK: derived
 
@@ -96,6 +124,51 @@ final class Store {
     var callsReady: Bool { peer != nil && audioState == "ready" }
     /// Ready, and Android is in reach right now.
     var canCall: Bool { callsReady && link == .linked }
+
+    /// Do Not Disturb is on over there and the user asked to follow it: texts and missed calls arrive silently, calls don't ring.
+    var quiet: Bool { followDND && status?.dnd == true }
+
+    /// Link quality in four steps, 4 strong to 1 weak (contract stage 2, feature 12). Cutoffs to calibrate on the phones.
+    var linkQuality: Int? {
+        guard link == .linked, let rssi else { return nil }
+        return rssi >= -60 ? 4 : rssi >= -72 ? 3 : rssi >= -84 ? 2 : 1
+    }
+
+    /// Leaving the link opens an away stretch (and, when it wasn't this iPhone's Bluetooth or an unlink, the left-behind
+    /// alert); the link coming back closes it.
+    private func linkChanged(from old: LinkState) {
+        guard link != old else { return }
+        switch link {
+        case .linked:
+            Notify.cancelLeftBehind()
+            guard let from = awaySince else { return }
+            awaySince = nil
+            let now = Date()
+            if now.timeIntervalSince(from) >= 60 {
+                awayLog.append(AwayPeriod(from: from, to: now))
+                if awayLog.count > 200 { awayLog.removeFirst(awayLog.count - 200) }
+            }
+            save()
+        case .outOfReach, .connecting:
+            let since: Date
+            if case .outOfReach(let t) = link { since = t } else { since = Date() }
+            // Connecting at launch is not away yet; out of reach, or reconnecting after a live link, is.
+            if awaySince == nil, peer != nil, old == .linked || link != .connecting { awaySince = since; save() }
+            guard old == .linked else { return }
+            rssi = nil
+            phoneSound = false
+            phoneSoundAsked = false
+            if leftBehindAlert, bluetoothOn, peer != nil, !isDemo {
+                Notify.leftBehind(name: peerName, since: since, battery: status.map(\.battery).flatMap { $0 >= 0 ? $0 : nil })
+            }
+        case .unpaired:
+            Notify.cancelLeftBehind()
+            awaySince = nil
+            rssi = nil
+            phoneSound = false
+            phoneSoundAsked = false
+        }
+    }
 
     /// Stored texts plus the ones still in the outbox, shown as pending (sent to Android) or queued (waiting for it).
     private var allTexts: [SMS] {
@@ -265,6 +338,7 @@ final class Store {
         switch m.str("t") {
         case "status":
             status = PhoneStatus(m)
+            statusAt = Date()
             let audio = m.str("audio") ?? "setup"
             if audioState != audio { audioState = audio }
         case "sms":
@@ -299,7 +373,7 @@ final class Store {
         case "call.ring":
             if let id = m.str("call"), let addr = m.str("addr") {
                 ringing = (id, addr, m.str("name"))
-                Notify.call(id: id, from: m.str("name") ?? contactName(for: addr) ?? addr, addr: addr)
+                Notify.call(id: id, from: m.str("name") ?? contactName(for: addr) ?? addr, addr: addr, quiet: quiet)
             }
         case "call.end":
             guard let id = m.str("call") else { break }
@@ -315,6 +389,9 @@ final class Store {
             } else if let i {
                 outbox[i].sent = true // stays pending until Android's own `sms` row for it arrives
             }
+        case "ringing":
+            phoneSound = m.bool("on") ?? false
+            phoneSoundAsked = false
         case "unpair":
             unpair()
         default:
@@ -340,7 +417,7 @@ final class Store {
             outbox.remove(at: i) // Android's record of a text sent from here replaces the pending copy
         }
         if notify && old == nil && s.incoming && !s.read {
-            Notify.text(s, from: s.name ?? contactName(for: s.addr) ?? s.addr, callable: callsReady && Self.dialable(s.addr))
+            Notify.text(s, from: s.name ?? contactName(for: s.addr) ?? s.addr, callable: callsReady && Self.dialable(s.addr), quiet: quiet)
         }
     }
 
@@ -366,7 +443,7 @@ final class Store {
         let isNew = calls[c.id] == nil
         calls[c.id] = c
         if notify && isNew && c.kind == "missed" && Date().timeIntervalSince(c.ts) < 600 {
-            Notify.missed(c, from: c.name ?? contactName(for: c.addr) ?? c.addr, callable: callsReady && Self.dialable(c.addr))
+            Notify.missed(c, from: c.name ?? contactName(for: c.addr) ?? c.addr, callable: callsReady && Self.dialable(c.addr), quiet: quiet)
         }
     }
 
@@ -409,7 +486,7 @@ final class Store {
             incomingContacts = (cursors["contacts"] == nil ? [] : incomingContacts) + fresh
             if !(m.bool("more") ?? false) {
                 contacts = incomingContacts; incomingContacts = []
-                contactsVersion = 1
+                contactsVersion = Self.contactsVersionNow
                 contactsDue = false
                 photos.prune(contacts)
                 planPhotos()
@@ -474,6 +551,7 @@ final class Store {
         if dataOwner != p.publicKey {
             messages = [:]; calls = [:]; contacts = []; cursors = [:]; latestCode = nil; tints = [:]; outbox = []; pendingRead = []; pendingStars = [:]; contactsVersion = 0
             pinnedChats = []; pinnedTexts = [:]
+            awayLog = []; awaySince = nil; status = nil; statusAt = nil
             photos.prune([])
             endRuns()
             audioState = "setup"
@@ -493,6 +571,7 @@ final class Store {
         peer = nil
         link = .unpaired
         status = nil
+        statusAt = nil
         audioState = "setup"
         PeerStore.save(nil)
         save() // what was queued for that phone is gone for good
@@ -511,6 +590,10 @@ final class Store {
         var stars: [String: Bool]?
         var contactsVersion: Int?
         var contactsDue: Bool?
+        var status: PhoneStatus?
+        var statusAt: Date?
+        var awaySince: Date?
+        var awayLog: [AwayPeriod]?
     }
 
     nonisolated private static var file: URL {
@@ -539,6 +622,11 @@ final class Store {
         contactsVersion = s.contactsVersion ?? 0
         contactsDue = s.contactsDue ?? false
         runs = s.runs ?? [:]
+        status = s.status
+        statusAt = s.statusAt
+        awayLog = s.awayLog ?? []
+        // Away when the app was last running: it still is until the link is live, since the time the link went.
+        if peer != nil, let a = s.awaySince { awaySince = a; link = .outOfReach(since: a) }
         showRuns()
     }
 
@@ -575,7 +663,8 @@ final class Store {
     private var saved: Saved {
         Saved(messages: Array(messages.values), calls: Array(calls.values), contacts: contacts, code: latestCode, tints: tints, cursors: cursors, owner: dataOwner,
                       outbox: outbox, read: Array(pendingRead), runs: runs,
-                      pinnedChats: pinnedChats, pinnedTexts: pinnedTexts, stars: pendingStars, contactsVersion: contactsVersion, contactsDue: contactsDue)
+                      pinnedChats: pinnedChats, pinnedTexts: pinnedTexts, stars: pendingStars, contactsVersion: contactsVersion, contactsDue: contactsDue,
+                      status: status, statusAt: statusAt, awaySince: awaySince, awayLog: awayLog)
     }
 
     nonisolated private static func write(_ s: Saved) {
@@ -627,18 +716,18 @@ enum Notify {
     }
 
     /// A text that waited (caught up after being away) says when it was sent.
-    static func text(_ s: SMS, from: String, callable: Bool) {
+    static func text(_ s: SMS, from: String, callable: Bool, quiet: Bool) {
         let n = UNMutableNotificationContent()
         n.title = from
         n.body = Date().timeIntervalSince(s.ts) > 120 ? "\(Fmt.time(s.ts)) · \(s.body)" : s.body
-        n.sound = .default
+        hush(n, quiet)
         n.threadIdentifier = person(s.addr)
         n.categoryIdentifier = callable ? textCategory : textNoCallCategory
         n.userInfo = ["addr": s.addr, "thread": s.thread, "sim": s.sim]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "sms-\(s.id)", content: n, trigger: nil))
     }
 
-    static func call(id: String, from: String, addr: String) {
+    static func call(id: String, from: String, addr: String, quiet: Bool = false) {
         let n = UNMutableNotificationContent()
         n.title = from
         n.body = String(localized: "Calling your Android phone")
@@ -646,6 +735,7 @@ enum Notify {
         n.categoryIdentifier = callCategory
         n.userInfo = ["call": id, "addr": addr]
         n.interruptionLevel = .timeSensitive
+        if quiet { hush(n, true) }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "call-\(id)", content: n, trigger: nil))
     }
 
@@ -654,15 +744,40 @@ enum Notify {
     }
 
     /// The ring alert goes when the call stops; a missed call leaves this one in its place.
-    static func missed(_ c: Call, from: String, callable: Bool) {
+    static func missed(_ c: Call, from: String, callable: Bool, quiet: Bool) {
         let n = UNMutableNotificationContent()
         n.title = from
         n.body = String(localized: "Missed call")
-        n.sound = .default
+        hush(n, quiet)
         n.threadIdentifier = person(c.addr)
         n.categoryIdentifier = callable ? missedCategory : missedNoCallCategory
         n.userInfo = ["addr": c.addr, "sim": c.sim]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "missed-\(c.id)", content: n, trigger: nil))
+    }
+
+    /// Do Not Disturb followed from Android: in Notification Center, without a sound or a banner that lights the screen.
+    private static func hush(_ n: UNMutableNotificationContent, _ quiet: Bool) {
+        n.sound = quiet ? nil : .default
+        n.interruptionLevel = quiet ? .passive : .active
+    }
+
+    static let leftBehindID = "left-behind"
+
+    /// Five minutes after an unexpected link loss, unless the link is back by then (`cancelLeftBehind`).
+    static func leftBehind(name: String, since: Date, battery: Int?) {
+        let n = UNMutableNotificationContent()
+        n.title = String(localized: "\(Fmt.isolate(name)) left behind?")
+        let time = Fmt.time(since)
+        n.body = battery.map { String(localized: "No link since \(time). Last seen at \(Fmt.percent(Double($0) / 100)).") }
+            ?? String(localized: "No link since \(time).")
+        n.sound = .default
+        n.userInfo = ["phone": true]
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 300, repeats: false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: leftBehindID, content: n, trigger: trigger))
+    }
+
+    static func cancelLeftBehind() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [leftBehindID])
     }
 
     /// Texts read or deleted (here or on Android) leave Notification Center.

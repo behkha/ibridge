@@ -54,6 +54,22 @@ jobs:
               shot "${s#*:}$sfx" "${s%%:*}" "$lang" "$loc"
             done
           done
+      # Stage 2 (F4 sections 1 and 2, "Same in every option"): the Phone tab linked and out of reach, All activity, and a
+      # contact's birthday and notes. The Settings page behind the gear is F4-settings above. Same simulator.
+      - name: Screenshots (stage 2)
+        run: |
+          shot() {
+            xcrun simctl terminate booted app.ibridge.ios 2>/dev/null || true
+            xcrun simctl launch booted app.ibridge.ios -demo "$2" -AppleLanguages "($3)" -AppleLocale "$4"
+            sleep 7
+            xcrun simctl io booted screenshot "screenshots/F4-$1.png"
+          }
+          for l in "en en_US" "fa fa_IR"; do
+            set -- $l; lang=$1; loc=$2; if [ "$lang" = fa ]; then sfx=-fa; else sfx=; fi
+            for s in phone:phone phone-offline:phone-offline activity:activity contacts-birthday:contact; do
+              shot "${s#*:}$sfx" "${s%%:*}" "$lang" "$loc"
+            done
+          done
       # The swipe needs a real gesture: a UI-driving bundle (ios/Shots) saves F4-swipe(-fa).png. Never fails the build.
       - name: Screenshots (swipe to call)
         continue-on-error: true

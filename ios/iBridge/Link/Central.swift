@@ -150,6 +150,32 @@ final class Central: NSObject {
 
     func declineCall(_ id: String) { send(["t": "call.decline", "call": id]) }
 
+    /// Starts or stops Android's find-my-phone sound; its `ringing` answer sets what the button shows.
+    func ringPhone(_ on: Bool) {
+        guard send(["t": "ring", "on": on]) else { return }
+        store.phoneSoundAsked = true
+    }
+
+    // MARK: link quality (contract stage 2, feature 12)
+
+    private var rssiTimer: Timer?
+
+    /// Reads the signal every 2 s while the link is live and the app is in front.
+    private func startRSSI() {
+        rssiTimer?.invalidate()
+        store.rssi = nil
+        rssiTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard self.handshake?.isLive == true, let p = self.peripheral, p.state == .connected else {
+                    self.rssiTimer?.invalidate(); self.rssiTimer = nil
+                    return
+                }
+                if UIApplication.shared.applicationState == .active { p.readRSSI() }
+            }
+        }
+    }
+
     /// Set when contacts changed during a contacts sync: one more full sync runs when it ends.
     private var contactsAgain = false
 
@@ -300,7 +326,7 @@ final class Central: NSObject {
         log.notice("link lost; app state \(Self.appState, privacy: .public)")
         reset()
         if store.peer != nil {
-            if case .outOfReach = store.link {} else { store.link = .outOfReach(since: Date()) }
+            if case .outOfReach = store.link {} else { store.link = .outOfReach(since: store.awaySince ?? Date()) }
         }
         connectOrScan()
     }
@@ -380,10 +406,11 @@ final class Central: NSObject {
                     sync(kind, from: store.cursors[kind])
                 }
                 // A contacts sync cut off by the last link starts over.
-                if store.contacts.isEmpty || store.contactsVersion < 1 || store.contactsDue { refreshContacts() }
+                if store.contacts.isEmpty || store.contactsVersion < Store.contactsVersionNow || store.contactsDue { refreshContacts() }
                 store.planPhotos()
                 flush()
                 calls.linkLive()
+                startRSSI()
                 if benchOnLive { benchOnLive = false; startBench() } // launch argument `-bench YES`
             case .message where store.peer == nil && pairing == nil:
                 break // the unlinked phone's catch-up while `unpair` is on its way: none of it is kept
@@ -467,9 +494,11 @@ extension Central: CBCentralManagerDelegate {
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
             log.notice("bluetooth state \(central.state.rawValue, privacy: .public), restored \(self.peripheral != nil, privacy: .public)")
+            store.bluetoothOn = central.state == .poweredOn // first: a link lost to Bluetooth off is not "left behind"
             guard central.state == .poweredOn else {
                 // Powering off cancels connects without callbacks: forget them so power-on starts clean.
                 if store.peer != nil, store.link == .linked { store.link = .outOfReach(since: Date()) }
+                rssiTimer?.invalidate(); rssiTimer = nil
                 reset()
                 return
             }
@@ -587,6 +616,17 @@ extension Central: CBPeripheralDelegate {
             } else if rx == nil {
                 p.discoverServices([Proto.service]) // maybe iBridge's service just appeared
             }
+        }
+    }
+
+    nonisolated func peripheral(_ p: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        MainActor.assumeIsolated {
+            let v = RSSI.doubleValue
+            guard error == nil, p == peripheral, v < 0, v > -127, store.link == .linked else { return }
+            // An average over about five readings (10 s): one fade doesn't move the step.
+            let smooth = store.rssi.map { $0 + (v - $0) / 3 } ?? v
+            store.rssi = smooth
+            log.notice("rssi \(Int(v), privacy: .public) dBm, smoothed \(Int(smooth.rounded()), privacy: .public)")
         }
     }
 

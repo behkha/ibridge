@@ -102,8 +102,9 @@ final class CallManager: NSObject {
     private func ring(_ m: [String: Any]) -> Bool {
         guard let id = m.str("call"), let addr = m.str("addr") else { return false }
         if let r = relay, r.call == id { relay?.seen = true; return true } // re-sent after `hello`
-        // Not ready, or busy with another call (no call waiting): the phase-1 alert.
-        guard store.callsReady, relay == nil else { return false }
+        // Not ready, or busy with another call (no call waiting): the phase-1 alert. Following Android's Do Not Disturb,
+        // the same alert, silent, instead of CallKit's ring (contract stage 2, feature 18).
+        guard store.callsReady, relay == nil, !store.quiet else { return false }
         let uuid = UUID()
         relay = Relay(uuid: uuid, outgoing: false, addr: addr, call: id)
         epoch += 1

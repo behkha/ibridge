@@ -93,6 +93,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        if info["phone"] != nil { // the left-behind alert
+            await MainActor.run { Self.store?.request = .phone }
+            return
+        }
         guard let addr = info["addr"] as? String, !addr.isEmpty else { return }
         let sim = (info["sim"] as? Int).flatMap { $0 > 0 ? $0 : nil }
         let thread = info["thread"] as? String

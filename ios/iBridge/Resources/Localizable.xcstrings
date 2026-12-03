@@ -1060,6 +1060,366 @@
           }
         }
       }
+    },
+    "Code %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کد %@"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ناشناس"
+          }
+        }
+      }
+    },
+    "Outgoing call, %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس خروجی، %@"
+          }
+        }
+      }
+    },
+    "Outgoing call": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس خروجی"
+          }
+        }
+      }
+    },
+    "Incoming call, %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس ورودی، %@"
+          }
+        }
+      }
+    },
+    "Incoming call": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس ورودی"
+          }
+        }
+      }
+    },
+    "Declined call": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس ردشده"
+          }
+        }
+      }
+    },
+    "Out of reach for %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ خارج از دسترس"
+          }
+        }
+      }
+    },
+    "birthday": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تولد"
+          }
+        }
+      }
+    },
+    "anniversary": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سالگرد"
+          }
+        }
+      }
+    },
+    "other": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیگر"
+          }
+        }
+      }
+    },
+    "notes": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یادداشت"
+          }
+        }
+      }
+    },
+    "%@, %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@، %2$@"
+          }
+        }
+      }
+    },
+    "All activity": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "همهٔ رویدادها"
+          }
+        }
+      }
+    },
+    "Strong link": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتصال قوی"
+          }
+        }
+      }
+    },
+    "Good link": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتصال خوب"
+          }
+        }
+      }
+    },
+    "Fair link": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتصال متوسط"
+          }
+        }
+      }
+    },
+    "Weak link": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتصال ضعیف"
+          }
+        }
+      }
+    },
+    "Linked and encrypted": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متصل و رمزگذاری‌شده"
+          }
+        }
+      }
+    },
+    "Since %@. Last seen at %@.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "از %1$@. آخرین بار با %2$@ شارژ دیده شد."
+          }
+        }
+      }
+    },
+    "Since %@.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "از %@."
+          }
+        }
+      }
+    },
+    "battery at %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باتری در %@"
+          }
+        }
+      }
+    },
+    "battery, charging": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باتری، در حال شارژ"
+          }
+        }
+      }
+    },
+    "free of %@": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آزاد از %@"
+          }
+        }
+      }
+    },
+    "Wi‑Fi": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وای‌فای"
+          }
+        }
+      }
+    },
+    "Mobile data": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دادهٔ همراه"
+          }
+        }
+      }
+    },
+    "None": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قطع"
+          }
+        }
+      }
+    },
+    "internet": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اینترنت"
+          }
+        }
+      }
+    },
+    "Stop the sound": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قطع صدا"
+          }
+        }
+      }
+    },
+    "Play a sound on it": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پخش صدا روی آن"
+          }
+        }
+      }
+    },
+    "Activity": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رویدادها"
+          }
+        }
+      }
+    },
+    "Alert me if it gets left behind": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اگر جا ماند خبرم کن"
+          }
+        }
+      }
+    },
+    "Quiet when the %@ is on Do Not Disturb": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بی‌صدا وقتی %@ روی «مزاحم نشوید» است"
+          }
+        }
+      }
+    },
+    "%@ left behind?": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ جا ماند؟"
+          }
+        }
+      }
+    },
+    "No link since %@. Last seen at %@.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "از %1$@ اتصالی نیست. آخرین بار با %2$@ شارژ دیده شد."
+          }
+        }
+      }
+    },
+    "No link since %@.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "از %@ اتصالی نیست."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
