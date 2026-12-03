@@ -63,6 +63,7 @@
         </receiver>
 
         <receiver android:name=".call.PairCodeReceiver" android:exported="false" />
+        <receiver android:name=".service.RingStopReceiver" android:exported="false" />
 
         <receiver
             android:name=".service.HelperCommandReceiver"
@@ -73,6 +74,9 @@
                 <action android:name="app.ibridge.OPUS_CHECK" />
                 <action android:name="app.ibridge.AUDIO_TUNE" />
                 <action android:name="app.ibridge.HELPER_PROOF" />
+                <action android:name="app.ibridge.RING" />
+                <action android:name="app.ibridge.STATUS_CHECK" />
+                <action android:name="app.ibridge.CONTACTS_CHECK" />
             </intent-filter>
         </receiver>
 

@@ -22,6 +22,11 @@ let benchN = 30
 /// `qr <uri> packed`: the same page plain, then packed (PROTOCOL.md 5.1); both must hold the same.
 let packedMode = args.count > 3 && args[3] == "packed"
 var packedRecord = false
+/// `qr <uri> extras`: the stage-2 fields (PROTOCOL.md 6): `status` storage/net/dnd, a contacts item's dates and note, then `ring` → `ringing` both ways.
+let extrasMode = args.count > 3 && args[3] == "extras"
+var status: [String: Any]?
+var ringingSeen: [Bool] = []
+func fail(_ s: String) -> Never { log("ERROR \(s)"); exit(2) }
 var plainPage: NSDictionary?
 var benchGot = 0
 var lastSeq = -1
@@ -55,9 +60,32 @@ func handle(_ events: [Handshake.Event]) {
         case .live:
             log("live")
             if benchMode { send(try! h.seal(["t": "bench", "n": benchN, "size": 60])!) }
+            else if extrasMode { send(try! h.seal(["t": "sync", "kind": "contacts", "cursor": NSNull(), "limit": 200])!) }
             else { send(try! h.seal(["t": "sync", "kind": "sms", "cursor": NSNull(), "limit": 200])!) }
         case .message(let m):
             log("got \(m["t"] ?? "?")")
+            if m["t"] as? String == "status" { status = m }
+            if extrasMode, m["t"] as? String == "page" {
+                guard let item = (m["items"] as? [[String: Any]])?.first, (m["items"] as? [Any])?.count == 1 else { fail("contacts page") }
+                let dates = (item["dates"] as? [[String: Any]] ?? []).map { "\($0["d"] ?? "-") \($0["kind"] ?? "-") \($0["label"] ?? "-")" }
+                let want = ["1990-05-12 birthday -", "--03-04 anniversary -", "1985-12-24 other Name day", "--07-01 birthday -", "2001-02-03 other Name day"]
+                guard dates == want else { fail("dates \(dates)") }
+                guard let note = item["note"] as? String, (1999...2000).contains(note.utf16.count), !note.contains("\u{FFFD}"), !note.contains("?"), note.hasPrefix("یادداشت 😀") else {
+                    fail("note \((item["note"] as? String)?.utf16.count ?? -1) units")
+                }
+                log("contacts item: \(dates.count) dates, note \(note.utf16.count) UTF-16 units")
+                send(try! h.seal(["t": "ring", "on": true])!)
+                return
+            }
+            if extrasMode, m["t"] as? String == "ringing" {
+                ringingSeen.append(m["on"] as? Bool ?? false)
+                if ringingSeen == [true] { send(try! h.seal(["t": "ring", "on": false])!); return }
+                guard ringingSeen == [true, false] else { fail("ringing \(ringingSeen)") }
+                guard let st = status, let storage = st["storage"] as? [String: Any], let free = storage["free"] as? Int64, let total = storage["total"] as? Int64,
+                      free > 0, free <= total, ["wifi", "cell", "none"].contains(st["net"] as? String ?? ""), st["dnd"] is Bool else { fail("status \(status ?? [:])") }
+                log("status: storage \(free)/\(total), net \(st["net"]!), dnd \(st["dnd"]!)")
+                log("OK extras"); exit(0)
+            }
             if m["t"] as? String == "page" {
                 let items = m["items"] as? [[String: Any]] ?? []
                 guard items.count == 40 else { log("ERROR page had \(items.count) items"); exit(2) }

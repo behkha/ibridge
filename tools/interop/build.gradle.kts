@@ -7,7 +7,7 @@ plugins {
 val core = "../../android/app/src/main/java/app/ibridge/core"
 sourceSets.main {
     kotlin.srcDirs("src")
-    kotlin.include("**/AndroidSide.kt", "**/DecodeQr.kt", "**/Proto.kt", "**/Pack.kt", "**/Crypto.kt", "**/Pairing.kt", "**/LinkEngine.kt")
+    kotlin.include("**/AndroidSide.kt", "**/DecodeQr.kt", "**/Proto.kt", "**/Pack.kt", "**/Crypto.kt", "**/Pairing.kt", "**/LinkEngine.kt", "**/Fields.kt", "**/Ring.kt")
     kotlin.srcDir(core)
 }
 dependencies {

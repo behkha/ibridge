@@ -105,4 +105,7 @@
     <string name="warn_calls_blocker_note">It turns off Wireless debugging, so calls stay on this phone.</string>
     <string name="warn_calls_unsupported">Calls can’t move to the iPhone</string>
     <string name="warn_calls_unsupported_note">This phone’s software doesn’t allow it. Alerts still arrive.</string>
+    <string name="channel_ring">Find my phone</string>
+    <string name="ring_title">Your iPhone is ringing this phone</string>
+    <string name="ring_stop">Stop</string>
 </resources>

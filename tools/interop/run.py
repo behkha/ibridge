@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kotlin (Android) and Swift (iPhone) protocol code talk to each other over pipes.
 Build:  ../../android/gradlew -p . installDist  &&  swiftc -o build/ios-side ../../ios/iBridge/Core/*.swift main.swift
-Run:    ./run.py    (exit 0 = every scenario behaved as expected)"""
+Run:    ./run.py    (7 scenarios; exit 0 = every scenario behaved as expected)"""
 import json, os, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,6 +40,7 @@ results = [
     scenario("wrong code is refused in round 0", lambda w: ["code", wrong(w["code"])], 2, 3),
     scenario("bench: AUDIO records both ways, Android skips counters", lambda w: ["qr", w["uri"], "bench"], 0, 0),
     scenario("a packed page holds what the plain one does", lambda w: ["qr", w["uri"], "packed"], 0, 0),
+    scenario("status storage/net/dnd, contact dates and note, ring → ringing", lambda w: ["qr", w["uri"], "extras"], 0, 0),
     scenario("wrong last character is refused in round 4", lambda w: ["code", w["code"][:5] + wrong(w["code"][5])], 2, 3),
 ]
 sys.exit(0 if all(results) else 1)

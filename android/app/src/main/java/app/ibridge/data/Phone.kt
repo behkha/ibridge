@@ -2,6 +2,7 @@ package app.ibridge.data
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
@@ -11,12 +12,18 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import android.os.PowerManager
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Event as EventKind
+import android.provider.ContactsContract.CommonDataKinds.Note as NoteKind
 import android.provider.ContactsContract.CommonDataKinds.Phone as PhoneKind
 import android.provider.Telephony
 import android.telephony.PhoneNumberUtils
@@ -281,7 +288,38 @@ class Phone(private val context: Context) {
                 item.getJSONArray("phones").put(JSONObject().put("n", c.getString(2).orEmpty()).put("label", label))
             }
         }
+        if (byId.isNotEmpty()) runCatching { addDatesAndNotes(byId, afterId) }
+            .onFailure { Log.w("iBridge", "contact dates and notes not read: ${it.javaClass.simpleName}") }
         return byId.values.toList()
+    }
+
+    /** `dates` and `note` for the contacts in [byId] (ids above [afterId]), in one query. Duplicates across accounts go. */
+    private fun addDatesAndNotes(byId: Map<Long, JSONObject>, afterId: Long) {
+        val dates = HashMap<Long, LinkedHashMap<String, JSONObject>>()
+        val notes = HashMap<Long, LinkedHashSet<String>>()
+        resolver.query(
+            ContactsContract.Data.CONTENT_URI, EXTRA_COLS,
+            "${ContactsContract.Data.CONTACT_ID} > ? AND ${ContactsContract.Data.CONTACT_ID} <= ? AND ${ContactsContract.Data.MIMETYPE} IN (?, ?)",
+            arrayOf(afterId.toString(), byId.keys.max().toString(), EventKind.CONTENT_ITEM_TYPE, NoteKind.CONTENT_ITEM_TYPE),
+            "${ContactsContract.Data.CONTACT_ID} ASC, ${ContactsContract.Data._ID} ASC",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                if (id !in byId) continue
+                if (c.getString(1) == NoteKind.CONTENT_ITEM_TYPE) { c.getString(2)?.trim()?.takeIf { it.isNotEmpty() }?.let { notes.getOrPut(id) { LinkedHashSet() } += it }; continue }
+                val d = app.ibridge.core.Fields.date(c.getString(2)) ?: continue
+                val (kind, label) = when (if (c.isNull(3)) EventKind.TYPE_OTHER else c.getInt(3)) {
+                    EventKind.TYPE_BIRTHDAY -> "birthday" to null
+                    EventKind.TYPE_ANNIVERSARY -> "anniversary" to null
+                    EventKind.TYPE_CUSTOM -> "other" to c.getString(4)
+                    else -> "other" to null
+                }
+                val entry = app.ibridge.core.Fields.dateEntry(d, kind, label)
+                dates.getOrPut(id) { LinkedHashMap() }[entry.toString()] = entry
+            }
+        }
+        dates.forEach { (id, list) -> byId[id]?.put("dates", JSONArray(list.values)) }
+        notes.forEach { (id, list) -> byId[id]?.putOpt("note", app.ibridge.core.Fields.note(list.joinToString("\n\n"))) }
     }
 
     /** What a contact looks like beyond its name: the star, and a key that changes with its photo. */
@@ -354,7 +392,7 @@ class Phone(private val context: Context) {
             ?.use { c -> HashSet<Long>().apply { while (c.moveToNext()) add(c.getLong(0)) }.size } ?: 0
     }
 
-    /** A hash of every contact's name and numbers: changes when a contact is added, edited or deleted. */
+    /** A hash of every contact's name, numbers, star, photo, dates and notes: changes when a contact is added, edited or deleted. */
     fun contactsSignature(): Int {
         if (!has(Manifest.permission.READ_CONTACTS)) return 0
         var h = 1
@@ -366,6 +404,15 @@ class Phone(private val context: Context) {
                 while (c.moveToNext()) for (i in 0 until 5) h = 31 * h + (c.getString(i)?.hashCode() ?: 0)
             }
             h = 31 * h + looks().hashCode()
+            // Dates and notes of contacts with a number: a changed birthday or note is a contacts change too.
+            resolver.query(
+                ContactsContract.Data.CONTENT_URI, EXTRA_COLS,
+                "${ContactsContract.Data.MIMETYPE} IN (?, ?) AND ${ContactsContract.Data.HAS_PHONE_NUMBER} = 1",
+                arrayOf(EventKind.CONTENT_ITEM_TYPE, NoteKind.CONTENT_ITEM_TYPE),
+                "${ContactsContract.Data.CONTACT_ID} ASC, ${ContactsContract.Data.MIMETYPE} ASC, ${ContactsContract.Data.DATA1} ASC, ${ContactsContract.Data._ID} ASC",
+            )?.use { c ->
+                while (c.moveToNext()) for (i in 0 until EXTRA_COLS.size) h = 31 * h + (c.getString(i)?.hashCode() ?: 0)
+            }
         }
         return h
     }
@@ -393,8 +440,28 @@ class Phone(private val context: Context) {
                     .put("signal", tm.createForSubscriptionId(s.subscriptionId).signalStrength?.level ?: 0)
             )
         }
+        val data = StatFs(Environment.getDataDirectory().path)
         return JSONObject().put("t", "status").put("battery", level).put("charging", plugged)
             .put("sims", sims).put("perms", perms).put("name", name)
+            .put("storage", app.ibridge.core.Fields.storage(data.availableBytes, data.totalBytes))
+            .put("net", net()).put("dnd", dnd())
+    }
+
+    /** `status.net`: how the default network reaches the internet. Ethernet counts as Wi-Fi. */
+    fun net(): String {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) } ?: return "none"
+        return when {
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> "none"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+            else -> "none"
+        }
+    }
+
+    /** `status.dnd`: any Do Not Disturb mode is on. Readable without the notification-policy permission. */
+    fun dnd(): Boolean = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter.let {
+        it != NotificationManager.INTERRUPTION_FILTER_ALL && it != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
     }
 
     fun ignoresBatteryOptimizations(): Boolean =
@@ -414,6 +481,11 @@ class Phone(private val context: Context) {
     }
 
     companion object {
+        /** Contact id, mimetype, then Event START_DATE / TYPE / LABEL or Note NOTE (data1). */
+        private val EXTRA_COLS = arrayOf(
+            ContactsContract.Data.CONTACT_ID, ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1,
+            ContactsContract.Data.DATA2, ContactsContract.Data.DATA3,
+        )
         private const val ENDING = 5
         private val CODE_WORDS = Regex("(code|کد|رمز|pin|otp|password|passcode|verification)", RegexOption.IGNORE_CASE)
         private val DIGITS = Regex("(?<![0-9])[0-9]{4,8}(?![0-9])")

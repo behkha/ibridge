@@ -173,6 +173,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 | `call.hangup` | `call` | `call.end` `ended` |
 | `call.dtmf` | `call`, `digit` (`0-9 * #`) | — (A plays the tone into the call, 160 ms) |
 | `bench` | `n`, `size` | debug, refused while a call is relayed, `n` ≤ 2000, `size` ≤ 400: A sends `n` `AUDIO` records of stream 0 with `size` payload bytes, as fast as flow control allows; I then sends `n` back and A answers `bench.done` |
+| `ring` | `on` | `ringing`; see "Find my phone" |
 | `ping` | — | `pong` |
 | `unpair` | — | A forgets `I_pub`, then disconnects. When the user unlinks while A is out of reach, I keeps `A_pub` only to send this at the next link (it keeps nothing A sends meanwhile) (even when the link looked live, since `send` only queues) and forgets it on `NOT_PAIRED` from that same phone or a new pairing |
 
@@ -180,7 +181,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 
 | `t` | Fields | When |
 |---|---|---|
-| `status` | `battery` 0–100, `charging`, `sims`: [{`sim`, `carrier`, `signal` 0–4}], `perms`: {`sms`, `calls`, `contacts`, `star`, `notifications`, `battery`}, `name`, `audio` (section 8) | after `hello`, then on any change, at most every 30 s |
+| `status` | `battery` 0–100, `charging`, `sims`: [{`sim`, `carrier`, `signal` 0–4}], `perms`: {`sms`, `calls`, `contacts`, `star`, `notifications`, `battery`}, `name`, `audio` (section 8), `storage`: {`free`, `total`} (bytes, the data partition), `net`: `wifi` \| `cell` \| `none` (the default network that reaches the internet; Ethernet counts as `wifi`), `dnd` (any Do Not Disturb mode is on) | after `hello`; at once when `perms` or `audio` change; on a battery, charger, network or Do Not Disturb change at most every 30 s, and a `net` or `dnd` change inside the 30 s goes out when they are up |
 | `page` | `kind`, `items`, `cursor`, `more`, `left` | answer to `sync`; `left`: items still to come after this page, 0 when `more` is false |
 | `sms` | `id`, `thread`, `addr`, `name`?, `body`, `ts`, `dir`: `in` \| `out`, `read`, `sim`, `state`: `ok` \| `pending` \| `failed`, `code`? (one-time code found in an incoming text) | each text received or sent on A, and again when a stored text's `state` changes |
 | `sms.read` | `ids`: [sms ids] | texts that became read on A (by any app) |
@@ -197,6 +198,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 | `starred` | `id`, `on`, `ok` | answer to `star`; `ok: false`: not allowed to change contacts, or the contact is gone |
 | `photo` | `id`, `key`, `size`, then `part`, `parts`, `data` (base64) or `none: true` | answer to `photo` |
 | `sent` | `req`, `ok`, `err`? | after a `send` finishes or fails |
+| `ringing` | `on` | answer to every `ring`, at every change on A (Stop on A, the 2-minute limit, a call, no playable sound), and after `hello` |
 | `pong` | `ts` | answer to `ping` |
 | `unpair` | — | A was unlinked; I forgets `A_pub` |
 
@@ -204,7 +206,7 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 
 - `sms` page items have the same fields as the `sms` message (without `t`).
 - `calls` page items have the same fields as the `call` message.
-- `contacts` page items: `id`, `name`, `phones`: [{`n`, `label`}], `star`? (true for a favorite), `photo`? (a key that changes with the photo; absent without one).
+- `contacts` page items: `id`, `name`, `phones`: [{`n`, `label`}], `star`? (true for a favorite), `photo`? (a key that changes with the photo; absent without one), `dates`?: [{`d`: `YYYY-MM-DD`, or `--MM-DD` without a year, `kind`: `birthday` \| `anniversary` \| `other`, `label`? (a custom date's own name)}], `note`? (at most 2000 UTF-16 units, never cut through a character). A reads both from the contact's event and note rows (READ_CONTACTS only), drops the same entry seen on several accounts and dates in any other shape (year 1604 is read as no year), and joins several notes with a blank line. A changed date or note is a contacts change (`contacts.changed`).
 
 ### Sync and cursors
 
@@ -220,6 +222,10 @@ The plaintext of a `DATA` record is one UTF-8 JSON object with a type field `t`.
 
 - A favorite is Android's own star. `star` writes only that (WRITE_CONTACTS; `status.perms.star`). I shows it at once, keeps it until `starred` answers with the same `on`, and sends it again at every live link until then; `ok: false` takes it back. A star set on A comes with `contacts.changed`.
 - I asks for photos one part at a time, only while no `sync` runs, and answers come in order: `s` is a 160 px square JPEG, `l` up to 720 px, at most 5 000 raw bytes per part, so a call or a text waits behind little. `none`: no photo, or a different one than `key`. Like `sync`, a `photo` asked for while a call rings or is relayed waits until it is over.
+
+### Find my phone
+
+`ring` {`on`: true} makes A play its default alarm sound (else its ringtone, else its notification sound), looped, as an alarm: it plays through silent mode, A saves the alarm volume, sets it to its maximum and puts it back when the sound stops. A shows a notification with Stop while it plays. It stops on `ring` {`on`: false}, on that Stop (or a tap on the notification, or swiping it away), after 2 minutes, when a call rings on A or is answered or placed, on unlink, when A's service ends (no `ringing` then), and when the link stays down 20 s (a short drop does not stop it). A refuses it (`ringing` {`on`: false}) while a call rings, is up on A or is relayed. With no playable sound A answers `ringing` {`on`: true} and then {`on`: false}. A needs no Do-Not-Disturb permission, so a Do Not Disturb mode that mutes alarms mutes it too. A answers every `ring` with `ringing` and the state it is now in, sends `ringing` at every change of its own, and sends one after each `hello`, so I never shows a sound that already stopped.
 
 ### While the link is down
 

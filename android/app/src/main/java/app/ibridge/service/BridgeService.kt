@@ -58,6 +58,17 @@ class BridgeService : Service() {
     private var lastCallId = 0L
     private var lastStatusAt = 0L
     private var lastPerms = ""
+    /** `net` and `dnd` in the last `status` sent, and at the last look (logged when it moves, linked or not). */
+    private var lastLook = ""
+    @Volatile private var seenLook = ""
+    /** A `status` is due once the 30 s are up: `net` or `dnd` changed inside them. */
+    private var statusDue = false
+
+    /** Find my phone (PROTOCOL.md 6, `ring`). GATT thread only. */
+    private lateinit var finder: app.ibridge.core.Ring
+    private lateinit var alarm: AlarmSound
+    private var ringEpoch = 0
+    private var ringDownEpoch = 0
 
     /** What changed while the iPhone was away (PROTOCOL.md 6, "While the link is down"). Kept across restarts. */
     private val away by lazy { getSharedPreferences("away", MODE_PRIVATE) }
@@ -70,8 +81,14 @@ class BridgeService : Service() {
         phone = Phone(this)
         startInForeground()
         again = ::syncAgain
-        gatt = Gatt(this, ::engineFor, { Link.setConnected(false); keepRecent(); relay.onLinkDown() }, { callBusy })
+        running = this
+        gatt = Gatt(this, ::engineFor, { Link.setConnected(false); keepRecent(); relay.onLinkDown(); ringLinkDown() }, { callBusy })
         relay = CallRelay(this, gatt, phone, ::push, { sendStatus(force = true) }, ::answerHeldSyncs)
+        alarm = AlarmSound(this) { gatt.post { stopRing("no playable sound") } }
+        finder = app.ibridge.core.Ring(alarm) { on ->
+            push(JSONObject().put("t", "ringing").put("on", on))
+        }
+        ringControl = { on, why -> gatt.post { if (on) askRing(true) else stopRing(why) } }
         gatt.start()
         registerObservers()
         registerReceiver(stateReceiver, IntentFilter().apply {
@@ -79,7 +96,9 @@ class BridgeService : Service() {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
         })
+        getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(netWatch, observerHandler)
         scope.launch { calls.collect { gatt.post { onCallEvent(it) } } }
         scope.launch { Pairing.window.collect { gatt.setFastAdvertising(it != null) } }
         Link.setSignal(phone.signalLevel())
@@ -98,6 +117,7 @@ class BridgeService : Service() {
         registerObservers() // permissions may have been granted since onCreate
         gatt.post { sendStatus() } // sent at once when perms changed
         if (intent?.action == ACTION_UNLINK) gatt.post {
+            stopRing("unlinked")
             push(JSONObject().put("t", "unpair"))
             Link.setPeer(null)
             gatt.stop(); gatt.start()
@@ -111,11 +131,15 @@ class BridgeService : Service() {
         contentResolver.unregisterContentObserver(callObserver)
         contentResolver.unregisterContentObserver(contactsObserver)
         unregisterReceiver(stateReceiver)
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(netWatch) }
+        ringControl = null
+        alarm.close() // stops the sound and restores the volume; `ringing` is not sent from this thread (it seals records)
         gatt.stop()
         observerThread.quitSafely()
         contactsWorker.shutdownNow()
         historyWorker.shutdownNow()
         again = null
+        running = null
         super.onDestroy()
     }
 
@@ -162,7 +186,7 @@ class BridgeService : Service() {
     private fun onMessage(m: JSONObject) {
         Log.i(TAG, "← ${m.optString("t")} ${m.optString("kind", m.optString("call"))}")
         when (m.optString("t")) {
-            "hello" -> { heldSyncs.clear(); heldPhoto = null; keepRecent(); sendStatus(force = true); catchUp(); relay.onHello(); if (ringMsg != null) silenceRinger() }
+            "hello" -> { ringDownEpoch++; heldSyncs.clear(); heldPhoto = null; keepRecent(); sendStatus(force = true); catchUp(); relay.onHello(); if (ringMsg != null) silenceRinger() }
             "read" -> {
                 val ids = m.optJSONArray("ids")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).toLongOrNull() } }.orEmpty()
                 Log.i(TAG, "marked ${phone.markRead(ids)} of ${ids.size} texts read")
@@ -174,11 +198,13 @@ class BridgeService : Service() {
             "send" -> sendText(m)
             "call.decline" -> declineCall(m.optString("call"))
             "call.answer" -> if (relay.answer(m, ringing, ringMsg)) { ringing = null; ringMsg = null } // OFFHOOK is not "answered on A"
-            "call.dial" -> relay.dial(m)
+            "call.dial" -> { stopRing("a call"); relay.dial(m) }
+            "ring" -> askRing(m.optBoolean("on"))
             "call.hangup" -> relay.hangup(m)
             "call.dtmf" -> relay.dtmf(m)
             "bench" -> relay.bench(m)
             "unpair" -> {
+                stopRing("unlinked")
                 Link.setPeer(null)
                 gatt.stop(); gatt.start()
             }
@@ -194,19 +220,99 @@ class BridgeService : Service() {
         .put("notifications", phone.has(Manifest.permission.POST_NOTIFICATIONS))
         .put("battery", phone.ignoresBatteryOptimizations())
 
-    /** At most every 30 s, but at once when forced or when a permission changed. */
+    /**
+     * At most every 30 s, but at once when forced or when a permission changed. A change of `net` or `dnd` inside the
+     * 30 s is sent when they are up, so it is never lost.
+     */
     private fun sendStatus(force: Boolean = false) {
         Link.setSignal(phone.signalLevel())
+        val look = "net ${phone.net()}, dnd ${phone.dnd()}"
+        if (look != seenLook) { Log.i(TAG, "status: $look (was ${seenLook.ifEmpty { "unknown" }})"); seenLook = look }
         if (gatt.engine?.isLive != true) return
         val now = System.currentTimeMillis()
         val perms = perms()
-        if (!force && now - lastStatusAt < 30_000 && perms.toString() == lastPerms) return
-        if (push(phone.status(deviceName(this), perms).put("audio", CallAudio.state.wire))) { lastStatusAt = now; lastPerms = perms.toString() }
+        if (!force && now - lastStatusAt < 30_000 && perms.toString() == lastPerms) {
+            if (look != lastLook && !statusDue) {
+                statusDue = true
+                gatt.post(delayMs = 30_000 - (now - lastStatusAt)) { statusDue = false; sendStatus() }
+            }
+            return
+        }
+        val status = statusNow(perms)
+        if (push(status)) {
+            lastStatusAt = now; lastPerms = perms.toString(); lastLook = look
+            val storage = status.getJSONObject("storage")
+            Log.i(TAG, "status sent: $look, storage ${storage.getLong("free") / 1_000_000_000} of ${storage.getLong("total") / 1_000_000_000} GB free")
+        }
+    }
+
+    private fun statusNow(perms: JSONObject = perms()) = phone.status(deviceName(this), perms).put("audio", CallAudio.state.wire)
+
+    /** Debug (STATUS_CHECK over adb): the `status` this phone would send now. */
+    fun statusCheck(): String = statusNow().toString()
+
+    /** Debug (CONTACTS_CHECK over adb): counts only, never names, dates or notes. Off the GATT thread. */
+    fun contactsCheck(): String {
+        var after = 0L
+        var n = 0; var withDates = 0; var birthdays = 0; var withNote = 0; var largest = 0; var longestNote = 0
+        while (true) {
+            val page = phone.contactsAfter(after, 200)
+            if (page.isEmpty()) break
+            for (c in page) {
+                n++
+                val dates = c.optJSONArray("dates")
+                if (dates != null) { withDates++; if ((0 until dates.length()).any { dates.getJSONObject(it).optString("kind") == "birthday" }) birthdays++ }
+                c.optString("note").takeIf { it.isNotEmpty() }?.let { withNote++; longestNote = maxOf(longestNote, it.length) }
+                largest = maxOf(largest, c.toString().toByteArray().size)
+            }
+            after = page.last().getString("id").toLong()
+        }
+        return "contacts $n, with dates $withDates (birthday $birthdays), with a note $withNote (longest $longestNote chars), largest item $largest B, signature ${phone.contactsSignature()}"
+    }
+
+    /** `ring` from the iPhone, or the debug broadcast: refused while a call rings or is relayed. */
+    private fun askRing(on: Boolean) {
+        val was = finder.on
+        finder.ask(on, callBusy || galaxyInCall())
+        when {
+            finder.on && !was -> {
+                val epoch = ++ringEpoch
+                Log.i(TAG, "ring: started")
+                gatt.post(delayMs = app.ibridge.core.Ring.LIMIT_MS) { if (epoch == ringEpoch) stopRing("2-minute limit") }
+            }
+            on && !finder.on -> Log.i(TAG, "ring: refused${if (callBusy || galaxyInCall()) " (a call)" else ""}")
+            was && !finder.on -> Log.i(TAG, "ring: stopped (the iPhone)")
+        }
+    }
+
+    /** A call rings or is up on the Galaxy itself (not relayed): no alarm over it. */
+    private fun galaxyInCall() = getSystemService(android.media.AudioManager::class.java).mode != android.media.AudioManager.MODE_NORMAL
+
+    private fun stopRing(why: String) {
+        if (finder.stop()) { ringEpoch++; Log.i(TAG, "ring: stopped ($why)") }
+    }
+
+    /** The sound outlives a short drop (out of range, a relink) and stops when the iPhone stays away 20 s. */
+    private fun ringLinkDown() {
+        if (!finder.on) return
+        val epoch = ringEpoch
+        val down = ++ringDownEpoch
+        gatt.post(delayMs = 20_000) { if (epoch == ringEpoch && down == ringDownEpoch && gatt.engine?.isLive != true) stopRing("iPhone away 20 s") }
+    }
+
+    /** Default network changes: `status.net` may have moved (the look in [sendStatus] filters the noise). */
+    private val netWatch = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) = moved()
+        override fun onLost(network: android.net.Network) = moved()
+        override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) = moved()
+        /** Capabilities change with every Wi-Fi signal step: only a different `net` counts. Read here, off the GATT thread. */
+        private fun moved() { if (!seenLook.startsWith("net ${phone.net()},")) gatt.post { sendStatus() } }
     }
 
     /** Right after `status`: what changed while the iPhone was away. New texts and calls come by cursor sync. */
     private fun catchUp() {
         ringMsg?.let { push(it) }
+        push(JSONObject().put("t", "ringing").put("on", finder.on)) // the iPhone may have missed a change while away
         val state = awayIds("state")
         if (state.isNotEmpty() && phone.smsByIds(state).all { push(JSONObject(it.toString()).put("t", "sms")) }) { clearAway("state"); remember("state", state) }
         for ((key, type) in AWAY_IDS) {
@@ -591,6 +697,7 @@ class BridgeService : Service() {
     private fun onCallEvent(e: CallEvent) {
         when (e.state) {
             "RINGING" -> {
+                stopRing("a call")
                 relay.onPhoneRinging()
                 val number = e.number ?: return // the first broadcast has no number; the second one does
                 if (ringing?.second == number) return
@@ -602,7 +709,10 @@ class BridgeService : Service() {
                 push(ringMsg!!)
                 silenceRinger()
             }
-            "OFFHOOK" -> ringing?.let { (id, _) -> push(JSONObject().put("t", "call.end").put("call", id).put("how", "answered")); ringing = null; ringMsg = null }
+            "OFFHOOK" -> {
+                stopRing("a call")
+                ringing?.let { (id, _) -> push(JSONObject().put("t", "call.end").put("call", id).put("how", "answered")); ringing = null; ringMsg = null }
+            }
             "IDLE" -> {
                 ringing?.let { (id, _) -> push(JSONObject().put("t", "call.end").put("call", id).put("how", "missed")); ringing = null; ringMsg = null }
                 relay.onPhoneIdle()
@@ -626,7 +736,7 @@ class BridgeService : Service() {
             when (i.action) {
                 BluetoothAdapter.ACTION_STATE_CHANGED -> when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0)) {
                     BluetoothAdapter.STATE_ON -> gatt.start()
-                    BluetoothAdapter.STATE_TURNING_OFF -> { gatt.post { keepRecent(); relay.onLinkDown() }; gatt.stop(); Link.setConnected(false) }
+                    BluetoothAdapter.STATE_TURNING_OFF -> { gatt.post { keepRecent(); relay.onLinkDown(); ringLinkDown() }; gatt.stop(); Link.setConnected(false) }
                 }
                 else -> gatt.post { sendStatus() }
             }
@@ -638,6 +748,10 @@ class BridgeService : Service() {
     companion object {
         const val TAG = "iBridge"
         @Volatile var again: ((Long) -> Unit)? = null
+        /** Starts (true) or stops the find-my-phone sound: the notification's Stop and the debug RING broadcast. */
+        @Volatile var ringControl: ((Boolean, String) -> Unit)? = null
+        /** The running service, for the DUMP-only debug broadcasts. */
+        @Volatile var running: BridgeService? = null
         const val CHANNEL = "link"
         const val ACTION_UNLINK = "app.ibridge.UNLINK"
         const val PAGE_BYTES = 40_000

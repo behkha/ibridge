@@ -38,6 +38,9 @@ class CallReceiver : BroadcastReceiver() {
  * buffers live for latency tests (PROTOCOL.md 6): `--ei trackFrames|upPrime|upSpare N` (helper), `--ez link true|false`
  * (connection interval), `--ei jitterStart|jitterSpare|ioMs N` (the iPhone, as `audio.tune`).
  * `-a app.ibridge.SYNC_AGAIN --el from <sms id>` makes the iPhone fetch the texts after that id again.
+ * `-a app.ibridge.RING --ez on true|false` starts or stops the find-my-phone sound as an iPhone `ring` would (no link
+ * needed). `-a app.ibridge.STATUS_CHECK` prints the `status` the phone would send now; `-a app.ibridge.CONTACTS_CHECK`
+ * prints counts of contacts with dates and notes (never their content).
  * Only a sender holding DUMP (the shell, the system) can reach this receiver.
  */
 class HelperCommandReceiver : BroadcastReceiver() {
@@ -45,6 +48,21 @@ class HelperCommandReceiver : BroadcastReceiver() {
         if (intent.action == app.ibridge.call.helper.Wire.PROOF_ACTION) { app.ibridge.call.CallAudio.proved(intent.getStringExtra("n")); return }
         if (intent.action == "app.ibridge.SYNC_AGAIN") { BridgeService.again?.invoke(intent.getLongExtra("from", 0)); return }
         if (intent.action == "app.ibridge.OPUS_CHECK") { resultData = app.ibridge.call.opusRoundTrip(); return }
+        if (intent.action == "app.ibridge.RING") {
+            val on = intent.getBooleanExtra("on", false)
+            resultData = BridgeService.ringControl?.let { it(on, "debug broadcast"); "ring ${if (on) "asked" else "stopped"}" } ?: "service not running"
+            return
+        }
+        if (intent.action == "app.ibridge.STATUS_CHECK" || intent.action == "app.ibridge.CONTACTS_CHECK") {
+            val service = BridgeService.running ?: run { resultData = "service not running"; return }
+            val pending = goAsync() // contacts are read off the main thread
+            Thread({
+                pending.resultData = runCatching { if (intent.action == "app.ibridge.STATUS_CHECK") service.statusCheck() else service.contactsCheck() }
+                    .getOrElse { "failed: ${it.javaClass.simpleName}" }
+                pending.finish()
+            }, "ibridge-check").start()
+            return
+        }
         if (intent.action == "app.ibridge.AUDIO_TUNE") {
             // Off the main thread: writing to the helper's socket here throws NetworkOnMainThreadException, which closes it.
             val pending = goAsync()
