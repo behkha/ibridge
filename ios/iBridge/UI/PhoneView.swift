@@ -59,8 +59,9 @@ struct PhoneView: View {
                         Group14 { SettingsRow(title: "Pair with your Android phone", color: Palette.accent, action: startPairing) }
                     }
                 }
-                .padding(.bottom, 14)
+                // Measured without the bottom padding: the tab bar's safe area already keeps a margin above the bar.
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { content = $0; refit() }
+                .padding(.bottom, 14)
                 .onChange(of: store.activity(limit: 3).map(\.id)) { ceiling = 3; refit() }
             }
             // Whether or not the scroll view's frame runs under the bars, this is the part between them.
