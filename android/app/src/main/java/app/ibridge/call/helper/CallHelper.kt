@@ -41,7 +41,7 @@ import kotlin.system.exitProcess
  * The shell holds what an app cannot: CALL_AUDIO_INTERCEPTION (hear and talk into a cellular call), MODIFY_PHONE_STATE
  * and MODIFY_AUDIO_ROUTING. It serves 127.0.0.1:[Wire.PORT] to iBridge only (its uid, and proof of the secret), answers, places and ends calls, reports the
  * precise call state, and while relaying keeps the Galaxy out of the call (mic muted, MODE_CALL_REDIRECT, voice volume
- * at its minimum), restoring all three when the relay stops, iBridge's socket closes, the call ends or this process exits. Killed outright
+ * at its minimum; no REDIRECT on a phone that takes it for call screening, see [explicitTx]), restoring all three when the relay stops, iBridge's socket closes, the call ends or this process exits. Killed outright
  * (adbd restarting takes its whole cgroup), it restores nothing: iBridge starts a new helper and has it `resume` the
  * call, or restores the Galaxy itself.
  * It relays only the call iBridge answered or placed: `answer` and `dial` are refused while the Galaxy has another call,
@@ -398,7 +398,7 @@ object CallHelper {
             micBefore = null; volBefore = null
             // Mode and volume first: changing them stalls the downlink read once (up to 300 ms).
             setMicMute(true)
-            setMode(MODE_CALL_REDIRECT)
+            if (!explicitTx) setMode(MODE_CALL_REDIRECT) // not on a phone that takes it for call screening ([explicitTx])
             setVolume((invoke(audio, "getStreamMinVolume", STREAM_VOICE_CALL) as? Int) ?: 1)
             val t0 = SystemClock.elapsedRealtime()
             val r = try { downlinkRecord() } catch (e: Throwable) { error("record: ${cause(e)}"); null }
@@ -415,7 +415,7 @@ object CallHelper {
             loops = listOf(Thread({ downLoop(r, g) }, "ibridge-down"), Thread({ upLoop(t, g) }, "ibridge-up"))
             loops.forEach { it.start() }
             Thread({ statsLoop(g) }, "ibridge-stats").apply { isDaemon = true; start() }
-            log("relay on (opened in ${SystemClock.elapsedRealtime() - t0} ms; mic was muted=$micWas, voice volume was $volWas, uplink to Telephony Tx: $explicitTx)")
+            log("relay on (opened in ${SystemClock.elapsedRealtime() - t0} ms; mic was muted=$micWas, voice volume was $volWas, uplink to Telephony Tx: $explicitTx, mode ${if (modeTaken) "REDIRECT" else "left to the call"})")
             event(JSONObject().put("e", "relay").put("on", true).put("micWas", micWas == true).put("volWas", volWas))
         }
 
@@ -452,7 +452,7 @@ object CallHelper {
             if (!running) return
             if (!isTrue(invoke(audio, "isMicrophoneMuted"))) { log("mic was unmuted; muting again"); setMicMute(true) }
             val mode = invoke(audio, "getMode") as? Int
-            if (mode != null && mode != MODE_CALL_REDIRECT) { log("mode is $mode; taking REDIRECT again"); setMode(MODE_CALL_REDIRECT) }
+            if (!explicitTx && mode != null && mode != MODE_CALL_REDIRECT) { log("mode is $mode; taking REDIRECT again"); setMode(MODE_CALL_REDIRECT) }
         }
 
         /**
@@ -460,6 +460,9 @@ object CallHelper {
          * like media, to its earpiece or speaker (Redmi Note 13, HyperOS 2: the caller heard nothing, the Redmi played the
          * iPhone's voice; docs/notes/hyperos-call-helper.md). The track is opened again routed to Telephony Tx explicitly,
          * which gets Android's in-call-music output into the call, and is opened that way for the rest of this helper's life.
+         * Such a phone also stays out of MODE_CALL_REDIRECT from here on: HyperOS takes that mode for call screening, and
+         * the call then lets the iPhone's voice through only while the far side is quiet (note §7: 27-38 % of the
+         * speech lost in REDIRECT with the far microphone open, 6-7 % in the same call back in IN_CALL).
          */
         @Synchronized private fun checkRoute(g: Int) {
             if (!live(g) || explicitTx || routeChecked) return
@@ -468,14 +471,26 @@ object CallHelper {
             routeChecked = true
             if (type == AudioDeviceInfo.TYPE_TELEPHONY || telephonyTx() == null) return
             explicitTx = true
-            val t = try { uplinkTrack() } catch (e: Throwable) { fail(g, "track: ${cause(e)}"); return }
+            if (modeTaken) { invoke(audio, "setMode", MODE_NORMAL); modeTaken = false } // the call's own IN_CALL returns
+            val t = reopenUplink(g) ?: return
+            log("uplink was on device $type, not the call; opened again routed to Telephony Tx (device ${t.routedDevice?.type}), REDIRECT given back")
+        }
+
+        /**
+         * Opens the uplink track of relay [g] again and hands its loop the new one; the downlink goes on. The new track, or
+         * null when there is no relay or the track did not open (the relay then fails). Callers hold this object's lock.
+         */
+        private fun reopenUplink(g: Int): AudioTrack? {
+            if (!live(g)) return null
+            val old = track ?: return null
+            val t = try { uplinkTrack() } catch (e: Throwable) { fail(g, "track: ${cause(e)}"); return null }
             track = t
             runCatching { old.pause() }
             loops.filter { it.name == "ibridge-up" }.forEach { it.join(500) }
             runCatching { old.flush() }; old.release()
             underrunsBefore = 0
             loops = loops.filter { it.name != "ibridge-up" } + Thread({ upLoop(t, g) }, "ibridge-up").also { it.start() }
-            log("uplink was on device $type, not the call; opened again routed to Telephony Tx (device ${t.routedDevice?.type})")
+            return t
         }
 
         private fun restore() {
@@ -692,7 +707,10 @@ object CallHelper {
         return r
     }
 
-    /** Set once this phone's call-assistant track turned out not to reach the call by itself ([Relay.checkRoute]). */
+    /**
+     * Set once this phone's call-assistant track turned out not to reach the call by itself ([Relay.checkRoute]): its
+     * uplink is then routed to Telephony Tx explicitly, and its relays leave the audio mode to the call (no REDIRECT).
+     */
     @Volatile private var explicitTx = false
 
     /** The Telephony Tx output (the call's uplink), as AudioManager lists it without a Context. */

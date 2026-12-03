@@ -70,18 +70,20 @@ public final class CallAudioProbe {
         switch (cmd) {
             case "check": check(); break;
             case "restore": setMicMute(false); break;
+            case "mute": setMicMute(true); log("microphone muted (undo: restore)"); break;
             case "run": run(arg(args, 1, 60), arg(args, 2, 12)); break;
             case "listen": listen(arg(args, 1, 600), arg(args, 2, 15)); break;
             case "uplink": uplink(arg(args, 1, 600), arg(args, 2, 15)); break;
             case "route": route(arg(args, 1, 600), arg(args, 2, 15)); break;
             case "inject": Inject.run(arg(args, 1, 600), arg(args, 2, 12), args.length > 3 ? args[3] : "ABCDE"); break;
+            case "early": Inject.early(arg(args, 1, 60), arg(args, 2, 47), arg(args, 3, 0), args.length > 4 ? args[4] : ""); break;
             case "record": Inject.record(arg(args, 1, 600), arg(args, 2, 90), false); break;
             case "tap": Inject.record(arg(args, 1, 600), arg(args, 2, 90), true); break;
             case "mic": Inject.mic(arg(args, 1, 30)); break;
             case "stop":
-                Runtime.getRuntime().exec(new String[] {"pkill", "-f", "app.ibridge.probe.CallAudioProbe (run|listen|uplink|route|inject|record|tap|mic) "}).waitFor();
+                Runtime.getRuntime().exec(new String[] {"pkill", "-f", "app.ibridge.probe.CallAudioProbe (run|listen|uplink|route|inject|early|record|tap|mic) "}).waitFor();
                 log("armed/running probes killed"); break;
-            default: log("usage: check | run|listen|uplink|route <waitSec> <phaseSec> | inject <waitSec> <phaseSec> [phases] | record|tap <waitSec> <sec> | mic <sec> | restore | stop");
+            default: log("usage: check | mute | run|listen|uplink|route <waitSec> <phaseSec> | inject <waitSec> <phaseSec> [phases] | early <waitSec> <phaseSec> <delayMs> [incall|nomode] | record|tap <waitSec> <sec> | mic <sec> | restore | stop");
         }
         System.exit(0);
     }
@@ -687,6 +689,8 @@ public final class CallAudioProbe {
      *     track; O as A asking for low latency. Both phones refuse it (`performance mode 0`), and 10 ms starves (2026-12-02).
      * HyperOS's HAL takes REDIRECT for call screening: the call's uplink and downlink move to its proxy device, whose
      * playback side is the plain `voice_tx` output (D, I); A–C, F–H mix in through the in-call-music output.
+     * early W P D [incall|nomode]  the helper's whole setup on a call this phone places or receives (see `early` below).
+     * mute  this phone's microphone off (undo: restore): a far phone that sends nothing back.
      * tap W S  the call's own uplink to DIR/uplink.pcm and DIR/upclock.txt (where this phone's sound enters the call; reads
      *     silence while HyperOS takes REDIRECT for call screening). Delete the file after.
      * mic S  S s of this phone's own microphone, no call: the player's and the air's delay (room sound: delete it after).
@@ -820,6 +824,90 @@ public final class CallAudioProbe {
             }
             log("call ACTIVE at wall %.0f", wall());
             return true;
+        }
+
+        /**
+         * early W P D  a call this phone places, as iBridge's helper relays it: as soon as the call dials, mic muted, REDIRECT
+         *     asked for, the downlink record running, and the uplink track (as phase A) opened D ms after the mode was
+         *     asked for (D < 0: opened and playing before it). Phase E plays the clip on that track for P s, through
+         *     dialing into the answered call; phase R then opens the track again and plays P s more. Every start of the
+         *     clip is logged, so speech.py compares the track opened while dialing (E) with the one opened in the call (R).
+         *     A call that rings instead is answered here and gets the same two phases from the moment it is active.
+         *     With a fourth word `incall`, the second phase (I) first gives REDIRECT back, so the phone is in IN_CALL;
+         *     with `nomode`, REDIRECT is never asked for (both phases in IN_CALL).
+         */
+        static void early(int waitSec, int phaseSec, int delayMs, String how) throws Exception {
+            boolean inCall = how.equals("incall"), noMode = how.equals("nomode");
+            Runtime.getRuntime().addShutdownHook(new Thread(CallAudioProbe::restore));
+            Thread.setDefaultUncaughtExceptionHandler((th, e) -> { log("crash in %s: %s", th.getName(), e); restore(); System.exit(1); });
+            AudioDeviceInfo tx = telephonyTx();
+            log("Telephony Tx: %s; wall clock %.0f", tx == null ? "none" : tx.getId(), wall());
+            long deadline = SystemClock.elapsedRealtime() + waitSec * 1000L;
+            boolean answered = false;
+            while (true) {
+                String st = preciseState();
+                if (st.matches("(?s).*Foreground call state: [34],.*")) break;
+                if (st.contains("Ringing call state: 5,")) {
+                    // A call that comes in: answered here (as the helper does for iBridge), then relayed from ACTIVE on.
+                    Object telecom = Class.forName("com.android.internal.telecom.ITelecomService$Stub").getMethod("asInterface", android.os.IBinder.class)
+                            .invoke(null, Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "telecom"));
+                    // The first try is sometimes ignored (seen once on the Redmi): asked again every 5 s while it still rings.
+                    for (int i = 0; i < 4 && !answered; i++) {
+                        telecom.getClass().getMethod("acceptRingingCall", String.class).invoke(telecom, "com.android.shell");
+                        log("ringing call answered at wall %.0f", wall());
+                        answered = waitActive(5);
+                    }
+                    if (!answered) return;
+                    break;
+                }
+                if (SystemClock.elapsedRealtime() > deadline) { log("no call dialed or ringing; stopping"); return; }
+                SystemClock.sleep(100);
+            }
+            log(answered ? "call answered, ACTIVE at wall %.0f" : "call DIALING at wall %.0f", wall());
+            micWasMuted = Boolean.TRUE.equals(call("isMicrophoneMuted"));
+            setMicMute(true);
+            Spec a = spec('A');
+            AudioTrack t = null;
+            if (delayMs < 0) { t = track(a, tx, true); t.play(); t.write(new short[FRAME], 0, FRAME); log("track opened and playing before the mode"); }
+            double asked = wall();
+            if (!noMode) takeMode(MODE_CALL_REDIRECT);
+            final AudioRecord r = downlinkRecord();
+            Thread reader = new Thread(() -> {
+                short[] b = new short[FRAME];
+                double sum = 0; long n = 0;
+                try {
+                    r.startRecording();
+                    while (!stop) {
+                        int got = r.read(b, 0, FRAME);
+                        if (got < 0) break;
+                        for (int i = 0; i < got; i++) sum += (double) b[i] * b[i];
+                        n += got;
+                        if (n >= RATE * 5) { log("  downlink read here: %.0f dBFS over 5 s (mode %d)", 10 * Math.log10(sum / n / (32768.0 * 32768.0) + 1e-12), mode()); sum = 0; n = 0; }
+                    }
+                } catch (Throwable ignored) { }
+            }, "probe-down");
+            reader.start();
+            if (delayMs > 0) SystemClock.sleep(delayMs);
+            try {
+                log("---- phase E: track opened %s, %.0f ms after the mode was asked for (mode %d)", answered ? "once answered" : "while dialing", wall() - asked, mode());
+                if (t == null) t = track(a, tx, true);
+                play(new Spec('E', a.usage, a.rate, a.channels, a.frames20, true, a.what), t, phaseSec);
+                log("  call state after E: %s", preciseState().replaceAll("(?s).*?(Foreground call state: \\d).*", "$1"));
+                try { t.pause(); t.flush(); } catch (Throwable ignored) { }
+                t.release();
+                if (inCall) giveBackMode();
+                log(inCall ? "---- phase I: REDIRECT given back, track opened again (mode %d)" : "---- phase R: track opened again in the call (mode %d)", mode());
+                AudioTrack t2 = track(a, tx, true);
+                play(new Spec(inCall ? 'I' : 'R', a.usage, a.rate, a.channels, a.frames20, true, a.what), t2, phaseSec);
+                try { t2.pause(); t2.flush(); } catch (Throwable ignored) { }
+                t2.release();
+            } finally {
+                stop = true;
+                try { r.stop(); } catch (Throwable ignored) { }
+                r.release();
+                restore();
+            }
+            log("early done");
         }
 
         static void play(Spec s, AudioTrack t, int sec) {

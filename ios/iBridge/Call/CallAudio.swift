@@ -132,9 +132,7 @@ final class CallAudio: @unchecked Sendable {
             startPump()
             startLog()
             let session = AVAudioSession.sharedInstance()
-            // This line once also read the input node's own and its audio unit's latency (both 0.0). With that build a
-            // call's audio started again 0.1 s after its first start (2026-12-03) and the far side went unheard on the
-            // iPhone; whether the read caused it is not proven, so it is gone and the start is as it was before.
+            // The node's own and its audio unit's latency are not logged: both read 0.0 ms, voice processing or not.
             log.notice("audio started: mic \(Int(inFormat.sampleRate), privacy: .public) Hz × \(channels, privacy: .public), Opus 16 kHz 20 ms; session \(Int(session.sampleRate), privacy: .public) Hz, I/O \(Self.ms(session.ioBufferDuration), privacy: .public) ms, input \(Self.ms(session.inputLatency), privacy: .public) ms, output \(Self.ms(session.outputLatency), privacy: .public) ms, presentation in \(Self.ms(input.presentationLatency), privacy: .public) out \(Self.ms(self.engine.outputNode.presentationLatency), privacy: .public) ms, voice processing \(self.voiceProcessing, privacy: .public)")
         } catch {
             log.error("audio start failed: \(String(describing: error), privacy: .public)")

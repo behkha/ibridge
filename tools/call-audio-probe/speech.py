@@ -1,4 +1,4 @@
-"""Analysis for `inject` / `record` / `mic` (docs/notes/hyperos-call-helper.md §5). speech.py dir source.pcm: for each phase's first speech onset, find the clip in the far recording by cross-correlation
+"""Analysis for `inject` / `record` / `mic` (docs/notes/hyperos-call-helper.md §5). speech.py dir source.pcm: for every start of the clip the log names (tone phases log one a second: read only their first row), find the clip in the far recording by cross-correlation
 and compare it frame by frame (20 ms): latency, lost frames, spectral distance.
 usage: speech.py dir source.pcm [recording.pcm clock.txt farKey]  (default downlink.pcm clock.txt far)
 dir/inject.log holds the onsets (`inject`'s log, or lines written by whoever played the clip); dir/offsets.txt has
@@ -18,12 +18,15 @@ c = np.loadtxt(f"{d}/{clockf}"); k, b = np.polyfit(c[:, 1], c[:, 2], 1)
 far_index = lambda mac_ms: int((mac_ms + far - b) / k)
 mac_ms = lambda i: i * k + b - far
 
-names, first = {}, {}
+# every start of the clip is one row: "A0" for a phase's first, "A0.1", "A0.2" for the clip played again in the same phase
+names, first, n = {}, {}, {}
 for l in open(f"{d}/inject.log"):
     m = re.search(r"---- phase (\w): (.*)", l)
-    if m: cur = m.group(1) + str(sum(1 for q in names if q[0] == m.group(1))); names[cur] = m.group(2)
+    if m: cur = m.group(1) + str(sum(1 for q in n if q[0] == m.group(1))); n[cur] = 0; what = m.group(2)
     m = re.search(r"onset (\w) wrote ([\d.]+) plays ([-\d.]+)", l)
-    if m and cur not in first: first[cur] = (float(m.group(2)) - near, float(m.group(3)) - near)
+    if m:
+        key = cur if n[cur] == 0 else f"{cur}.{n[cur]}"; n[cur] += 1
+        names[key] = what; first[key] = (float(m.group(2)) - near, float(m.group(3)) - near)
 
 def frames(v):
     n = len(v) // F

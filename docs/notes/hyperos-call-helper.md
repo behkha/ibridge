@@ -47,11 +47,12 @@ started over USB the iPhone's voice never reached the caller. Four separate caus
   Telephony-Tx-routed MUSIC track the `incall_music_uplink` output (`Telephony Tx` sink, mixed with `voice_tx`).
   Earlier mode `uplink`: J/K (IN_CALL) were heard only through the air, L/M (REDIRECT) not at all.
 - Fix (`CallHelper.Relay.checkRoute`): one second into a relay, an uplink track that is not on Telephony Tx is opened
-  again with Telephony Tx as its preferred device (the downlink goes on; REDIRECT stays, so the Redmi's earpiece stays
-  quiet), and every later track is opened that way for the helper's life. The Galaxy reports device 18 and is untouched.
+  again with Telephony Tx as its preferred device (the downlink goes on), and every later track is opened that way for
+  the helper's life. Since 2026-12-03 the helper also gives REDIRECT back at that moment (§7), so the Redmi's earpiece
+  is only held down by the minimum voice volume. The Galaxy reports device 18 and is untouched.
 - Real calls after the fix (placed from the iPhone, 2026-12-02 13:25 and 13:28): `relay route 18`, 50–51 frames/s each way,
   0 underruns, track 73 ms; the caller heard the voice and the keypad tones. Not checked by ear: how loud the Redmi's own
-  earpiece is (REDIRECT + minimum volume, as on the Galaxy).
+  earpiece is (then REDIRECT + minimum volume, as on the Galaxy; since §7 minimum volume only).
 
 ## Setup on HyperOS (approved "Steps first", design/mockups/P2-HyperOS.html)
 The "Talk on your iPhone" sheet shows, on HyperOS only and only when left: Allow Autostart for iBridge (ticks from op
@@ -204,3 +205,38 @@ hosting, two with the Redmi), three phone-to-phone probe calls.
 - Rig notes: the Redmi does not answer over adb (the Galaxy does: `input keyevent KEYCODE_CALL`); its downlink record
   sometimes gives no timestamps (clock.txt then holds read-return times, and record.log says so); the network leg
   moves in 20 ms steps between plays, so compare helper-side ms, and use the far ear for the total and for lost frames.
+
+## 7. The iPhone's voice "almost gone" or not understandable through the Redmi (2026-12-03, fixed in the helper)
+The user, with one iPhone on each Android phone: calls sounded fine one way, and the Redmi side's voice came through at
+"5 %" or could not be understood. Reproduced without iPhones or anyone talking: `tools/call-audio-probe` `early` makes
+the Redmi behave as the helper does (mic muted, the mode, the downlink record, the uplink track playing the clip; not
+the minimum voice volume, so its earpiece plays the far side at the user's volume), the
+other phone records, calls placed and answered over adb.
+- **Cause: MODE_CALL_REDIRECT on HyperOS.** Its HAL takes that mode for call screening. In it the injected voice reaches
+  the caller only while the caller's side is quiet: with sound coming back (an open microphone at the far end is
+  enough; two phones in one room, as in the user's test, is the worst case) it is turned down or cut.
+
+| Redmi injects the clip, Galaxy records | level at the Galaxy | lost frames | correlation |
+| --- | --- | --- | --- |
+| REDIRECT, Galaxy's microphone muted | steady −16…−20 dBFS | 6–9 % | 0.65 |
+| REDIRECT, Galaxy's microphone open (received call) | full for 4 s, −40 for 25 s, then −72 | most of the call | 0.0–0.4 |
+| REDIRECT, then IN_CALL in the same call, microphone open | −25…−50, then steady −17 | 27–38 %, then 6–7.5 % | 0.1–0.2, then 0.66 |
+| IN_CALL from the start, received and placed | steady −17 | 6–7.5 % | 0.67–0.83 |
+| both phones injecting, Redmi in IN_CALL | steady −17 | 6–17 % | 0.3–0.66 |
+| both phones injecting, Redmi in REDIRECT | −22…−41 | 26–36 % | 0.11–0.25 |
+
+- In IN_CALL the Redmi still reads the far side (−14 dBFS while the Galaxy injected), and the Galaxy in REDIRECT is not
+  turned down by the Redmi talking (the Redmi read a steady −14 dBFS): the Galaxy keeps REDIRECT.
+- **Fix (`CallHelper`):** a phone whose uplink needs the explicit Telephony Tx route (`explicitTx`, found one second into
+  a helper's first relay) gives REDIRECT back at that moment and never takes it in later relays; mic mute and the
+  minimum voice volume stay. Not checked: how loud the Redmi's own earpiece is in IN_CALL at that volume. Left: each
+  new helper's first relay still spends its first second in REDIRECT (a helper restarted mid-call included).
+- **Wrong turns, kept so nobody repeats them.** (1) The iPhone test build: not it; the far side's sound reached the
+  iPhone's earpiece stage at −22 dBFS, and the audio restart 0.1 s into a call happens with and without the measuring
+  lines. (2) A call dialed on LTE falling back to 3G while it rings: happens on working calls too. (3) The uplink
+  output opening 45 ms before the HAL's "call screen device switch": true of the one silent call, but three calls with
+  the wait switched off carried sound, and the fault shows with the output opened long after the switch.
+- A relayed call through the iPhone has not run on the fixed helper yet (the user was done placing calls); the probe
+  calls above are the evidence. First thing to look at on the next real call: `relay on (… mode left to the call)` on
+  the Redmi and the other phone's `level down` following the Redmi's `level … up`.
+
