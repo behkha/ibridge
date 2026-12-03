@@ -86,6 +86,7 @@ final class Central: NSObject {
         store.pairingError = nil
         disconnect()
         connectOrScan()
+        Notify.cancelLeftBehind() // the user is pairing with the phone at hand, not leaving it
     }
 
     func cancelPairing() {
@@ -154,6 +155,8 @@ final class Central: NSObject {
     func ringPhone(_ on: Bool) {
         guard send(["t": "ring", "on": on]) else { return }
         store.phoneSoundAsked = true
+        // An Android build without find-my-phone never answers: the button comes back after 5 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.store.phoneSoundAsked = false }
     }
 
     // MARK: link quality (contract stage 2, feature 12)

@@ -24,8 +24,18 @@ extension Store {
             callItems = Array(callItems.sorted { $0.ts > $1.ts }.prefix(limit))
             away = Array(away.suffix(limit))
         }
+        // One lookup per sender: a short code's contact lookup scans every contact.
+        var names: [String: String] = [:]
+        func title(_ name: String?, _ addr: String) -> String {
+            if let name { return Fmt.digits(name) }
+            if let t = names[addr] { return t }
+            let t = contactName(for: addr).map(Fmt.digits)
+                ?? (addr.isEmpty ? String(localized: "Unknown") : Store.dialable(addr) ? Fmt.ltr(Fmt.phone(addr)) : Fmt.digits(addr))
+            names[addr] = t
+            return t
+        }
         var out: [Activity] = texts.map { s in
-            let title = Fmt.digits(s.name ?? contactName(for: s.addr) ?? s.addr)
+            let title = title(s.name, s.addr)
             if let code = s.code {
                 return Activity(id: "sms-\(s.id)", kind: .code, title: title, line: String(localized: "Code \(Fmt.code(code))"),
                                 ts: s.ts, addr: s.addr, thread: s.thread)
@@ -34,7 +44,7 @@ extension Store {
                             ts: s.ts, addr: s.addr, thread: s.thread)
         }
         out += callItems.map { c in
-            let title = Fmt.digits(c.name ?? contactName(for: c.addr) ?? (c.addr.isEmpty ? String(localized: "Unknown") : c.addr))
+            let title = title(c.name, c.addr)
             let kind: Activity.Kind, line: String
             switch c.kind {
             case "out":

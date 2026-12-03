@@ -184,7 +184,7 @@ private struct PhoneCard: View {
 
     private var battery: String? {
         guard let b = store.status?.battery, b >= 0 else { return nil }
-        return Fmt.percent(Double(b) / 100)
+        return Fmt.battery(b)
     }
 
     private var detail: String? {

@@ -136,10 +136,22 @@ final class Store {
 
     /// Leaving the link opens an away stretch (and, when it wasn't this iPhone's Bluetooth or an unlink, the left-behind
     /// alert); the link coming back closes it.
+    /// The link was live when the app last ran: iOS may relaunch it (state restoration) for the very drop that ends it,
+    /// and that drop arrives as connecting → out of reach. Read once at launch, then kept current.
+    @ObservationIgnored private var wasLinked = UserDefaults.standard.bool(forKey: "was-linked")
+
+    private func rememberLinked(_ on: Bool) {
+        guard !isDemo, on != UserDefaults.standard.bool(forKey: "was-linked") else { return }
+        UserDefaults.standard.set(on, forKey: "was-linked")
+    }
+
     private func linkChanged(from old: LinkState) {
         guard link != old else { return }
+        let relaunchedDrop = wasLinked && old == .connecting && link != .connecting && link != .linked
+        if link != .connecting { wasLinked = false }
         switch link {
         case .linked:
+            rememberLinked(true)
             Notify.cancelLeftBehind()
             guard let from = awaySince else { return }
             awaySince = nil
@@ -154,7 +166,8 @@ final class Store {
             if case .outOfReach(let t) = link { since = t } else { since = Date() }
             // Connecting at launch is not away yet; out of reach, or reconnecting after a live link, is.
             if awaySince == nil, peer != nil, old == .linked || link != .connecting { awaySince = since; save() }
-            guard old == .linked else { return }
+            if link != .connecting { rememberLinked(false) }
+            guard old == .linked || relaunchedDrop else { return }
             rssi = nil
             phoneSound = false
             phoneSoundAsked = false
@@ -162,6 +175,7 @@ final class Store {
                 Notify.leftBehind(name: peerName, since: since, battery: status.map(\.battery).flatMap { $0 >= 0 ? $0 : nil })
             }
         case .unpaired:
+            rememberLinked(false)
             Notify.cancelLeftBehind()
             awaySince = nil
             rssi = nil
@@ -768,7 +782,7 @@ enum Notify {
         let n = UNMutableNotificationContent()
         n.title = String(localized: "\(Fmt.isolate(name)) left behind?")
         let time = Fmt.time(since)
-        n.body = battery.map { String(localized: "No link since \(time). Last seen at \(Fmt.percent(Double($0) / 100)).") }
+        n.body = battery.map { String(localized: "No link since \(time). Last seen at \(Fmt.battery($0)).") }
             ?? String(localized: "No link since \(time).")
         n.sound = .default
         n.userInfo = ["phone": true]
@@ -776,8 +790,10 @@ enum Notify {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: leftBehindID, content: n, trigger: trigger))
     }
 
+    /// At relink, also the one already shown.
     static func cancelLeftBehind() {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [leftBehindID])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [leftBehindID])
     }
 
     /// Texts read or deleted (here or on Android) leave Notification Center.

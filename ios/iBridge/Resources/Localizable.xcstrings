@@ -1136,7 +1136,7 @@
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ خارج از دسترس"
+            "value": "%@ دور از دسترس"
           }
         }
       }
@@ -1246,7 +1246,7 @@
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "متصل و رمزگذاری‌شده"
+            "value": "متصل و رمزنگاری‌شده"
           }
         }
       }

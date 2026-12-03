@@ -128,6 +128,9 @@ enum Fmt {
     /// "66%", in the locale's digits. Rounded down: never 100 before the end.
     static func percent(_ v: Double) -> String { ((v * 100).rounded(.down) / 100).formatted(.percent.precision(.fractionLength(0))) }
 
+    /// A battery level from Android, 0 to 100: "29%" (`percent` rounds down, and 0.29 × 100 is just under 29).
+    static func battery(_ level: Int) -> String { (Double(level) / 100).formatted(.percent.precision(.fractionLength(0))) }
+
     /// "482 913": groups of three.
     static func code(_ c: String) -> String {
         guard c.count == 6 else { return digits(c) }
