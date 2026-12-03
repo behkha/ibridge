@@ -486,7 +486,7 @@ final class Store {
 
     /// Retry of a failed text: the failed copy goes, a new one is queued.
     func retry(_ m: SMS) {
-        if m.id.hasPrefix("out-") { outbox.removeAll { "out-\($0.req)" == m.id } } else { messages[m.id] = nil; pinnedTexts[m.id] = nil }
+        if m.id.hasPrefix("out-") { outbox.removeAll { "out-\($0.req)" == m.id } } else { messages[m.id] = nil; pinnedTexts[m.id] = nil; spamScores[m.id] = nil }
         enqueue(to: m.addr, body: m.body, sim: m.sim > 0 ? m.sim : nil)
     }
 
@@ -602,6 +602,7 @@ final class Store {
         if dataOwner != p.publicKey {
             messages = [:]; calls = [:]; contacts = []; cursors = [:]; latestCode = nil; tints = [:]; outbox = []; pendingRead = []; pendingStars = [:]; contactsVersion = 0
             pinnedChats = []; pinnedTexts = [:]
+            spamScores = [:] // ids from another phone mean other texts; `notSpam` stays: it is about senders, not this phone's data
             awayLog = []; awaySince = nil; status = nil; statusAt = nil
             photos.prune([])
             endRuns()

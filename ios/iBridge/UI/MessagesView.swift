@@ -509,7 +509,7 @@ struct SpamAvatar: View {
     var size: CGFloat
 
     var body: some View {
-        Image(systemName: "exclamationmark.triangle").font(.system(size: size * 0.42, weight: .medium))
+        Image(systemName: "exclamationmark.triangle").font(.system(size: size * 0.42, weight: .semibold))
             .foregroundStyle(Palette.away)
             .frame(width: size, height: size)
             .background(Palette.field, in: Circle())

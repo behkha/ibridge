@@ -6,7 +6,8 @@ import Foundation
 ///
 /// Only an incoming text from a sender who is not a contact, without a one-time code, in a chat the user never wrote in,
 /// is scored. Points: a link +2; a shortener, lookalike, IP or punycode host +2; prize, payment, urgency and
-/// account-blocked wording +1 per kind, at most +2; a full mobile number sending a link +1. Flagged at 3.
+/// account-blocked wording +1 per kind, at most +2. Flagged at 3: a link alone never flags, whoever sends it (a seller, a
+/// courier, a colleague texting a link is common); it takes a risky host or risky wording on top.
 enum Spam {
     static let threshold = 3
 
@@ -42,7 +43,6 @@ enum Spam {
         if let risky = found.lazy.compactMap({ riskyHost($0.host) }).first { s.points += 2; s.reasons.append(risky) }
         let kinds = wording(text)
         if !kinds.isEmpty { s.points += min(kinds.count, 2); s.reasons += kinds }
-        if !found.isEmpty, isFullMobile(sender) { s.points += 1; s.reasons.append("mobile") }
         return s
     }
 
@@ -87,12 +87,15 @@ enum Spam {
             let isIP = host.allSatisfy { $0.isNumber || $0 == "." }
             if isIP {
                 let parts = host.split(separator: ".")
-                guard parts.count == 4, parts.allSatisfy({ (Int($0) ?? 256) < 256 }) else { return nil }
+                // "1.200.000.000" is an amount: an address part has no leading zero.
+                guard parts.count == 4, parts.allSatisfy({ (Int($0) ?? 256) < 256 && ($0.count == 1 || !$0.hasPrefix("0")) }) else { return nil }
                 // "12.30.10.2" in a sentence is no link; with a scheme or a path it is.
                 guard scheme || text[r].contains("/") else { return nil }
             } else {
                 let tld = host.split(separator: ".").last.map(String.init) ?? ""
-                guard scheme || host.hasPrefix("www.") || tlds.contains(tld) || tld.hasPrefix("xn--") || shorteners.contains(host) else { return nil }
+                // "This.is fine": TLDs that are English words count only with a scheme, `www.` or a path (youtu.be/…).
+                let bare = tlds.contains(tld) && (!wordTLDs.contains(tld) || text[r].contains("/"))
+                guard scheme || host.hasPrefix("www.") || bare || tld.hasPrefix("xn--") || shorteners.contains(host) else { return nil }
             }
             var raw = String(text[r])
             while let last = raw.last, ".,;:!?)»؛،".contains(last) { raw.removeLast() } // sentence punctuation after a link
@@ -102,7 +105,7 @@ enum Spam {
     }
 
     private static let linkPattern = try! NSRegularExpression(
-        pattern: #"(?<![\w@.-])(https?://)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:xn--[a-z0-9-]+|[a-z]{2,24}|\d{1,3}))(?::\d{2,5})?(?:/[^\s]*)?"#,
+        pattern: #"(?<![\w@.-])(https?://)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:xn--[a-z0-9-]+|[a-z]{2,24}|\d{1,3}))(?::\d{2,5})?(?![\w@])(?:/[^\s]*)?"#,
         options: [.caseInsensitive])
 
     /// TLDs a host without a scheme must end in to count: common ones, Iran's, and the ones shorteners and phishing use.
@@ -113,6 +116,8 @@ enum Spam {
         "fun", "space", "website", "tech", "pro", "mobi", "page", "today", "support", "help", "win", "bid", "loan", "work", "life",
         "world", "news", "ink", "one", "run", "fit", "cam", "gift", "cn", "ai", "tv", "fm", "ms", "ee", "cx", "nu", "be", "sa",
     ]
+
+    static let wordTLDs: Set<String> = ["is", "in", "me", "to", "at", "be", "id", "im", "la", "li", "so", "no", "it", "us"]
 
     /// Link shorteners (the global ones from github.com/PeterDaveHello/url-shorteners, plus Iran's). Brand shorteners
     /// (youtu.be, amzn.to, wp.me) are left out: they only open their own service.
@@ -129,12 +134,12 @@ enum Spam {
         "shaparak": ["shaparak.ir"], "adliran": ["adliran.ir"], "sana": ["adliran.ir"], "mellat": ["bankmellat.ir"],
         "melli": ["bmi.ir"], "bmi": ["bmi.ir"], "sepah": ["banksepah.ir"], "saman": ["sb24.ir", "sb24.com"], "sep": ["sep.ir", "sep.shaparak.ir"],
         "tejarat": ["tejaratbank.ir"], "pasargad": ["bpi.ir"], "parsian": ["parsian-bank.ir"], "keshavarzi": ["bki.ir"], "maskan": ["bank-maskan.ir"],
-        "refah": ["refah-bank.ir"], "eghtesad": ["enbank.ir"], "ansar": ["ansarbank.com"], "blu": ["blubank.com"], "post": ["post.ir"],
+        "refah": ["refah-bank.ir"], "eghtesad": ["enbank.ir"], "ansar": ["ansarbank.com"], "blu": ["blubank.com"],
         "tipax": ["tipaxco.com"], "digikala": ["digikala.com"], "snapp": ["snapp.ir", "snappfood.ir", "snapp.taxi"], "irancell": ["irancell.ir"],
         "hamrah": ["mci.ir"], "yaraneh": [], "sahamedalat": [], "edalat": [], "paypal": ["paypal.com"], "apple": ["apple.com"],
         "icloud": ["icloud.com"], "amazon": ["amazon.com"], "netflix": ["netflix.com"], "dhl": ["dhl.com", "dhl.de"], "fedex": ["fedex.com"],
         "ups": ["ups.com"], "usps": ["usps.com"], "google": ["google.com"], "microsoft": ["microsoft.com"], "whatsapp": ["whatsapp.com"],
-        "instagram": ["instagram.com"], "telegram": ["telegram.org"], "bank": [],
+        "instagram": ["instagram.com"], "telegram": ["telegram.org"],
     ]
 
     /// Why a host is risky, or nil.
@@ -143,13 +148,18 @@ enum Spam {
         if h.allSatisfy({ $0.isNumber || $0 == "." }) { return "ip host" }
         if h.split(separator: ".").contains(where: { $0.hasPrefix("xn--") }) { return "punycode host" }
         if shorteners.contains(h) { return "shortener" }
-        // Lookalike: a brand's name inside a host that isn't the brand's own. Digits standing in for letters count too.
-        let plain = String(h.map { c in ["0": "o", "1": "l", "3": "e", "5": "s", "4": "a"][c] ?? c })
-        let words = plain.split { $0 == "." || $0 == "-" }.map(String.init)
+        // Lookalike: a brand's name as a word of the host (between dots and hyphens; digits standing in for letters count)
+        // while the domain itself is someone else's: sep-bank.co, netf1ix-billing.com, paypal.com.secure-login.xyz.
+        // The brand's own domains, and its name as the domain under any TLD (amazon.de, apple.co, paypal.me), are fine.
         if brands.values.contains(where: { $0.contains { h == $0 || h.hasSuffix("." + $0) } }) { return nil }
-        for (brand, own) in brands where words.contains(where: { $0 == brand || ($0.count > brand.count + 1 && $0.contains(brand) && brand.count >= 4) }) {
-            if !own.contains(where: { h == $0 || h.hasSuffix("." + $0) }) { return "lookalike host" }
-        }
+        let plain = String(h.map { c in ["0": "o", "1": "l", "3": "e", "5": "s", "4": "a"][c] ?? c })
+        let labels = plain.split(separator: ".").map(String.init)
+        // The registered name: the label before the TLD, or before "co.uk"-style second levels.
+        let second: Set<String> = ["co", "com", "org", "net", "ac", "gov", "edu"]
+        let at = labels.count >= 3 && second.contains(labels[labels.count - 2]) && labels.last!.count == 2 ? labels.count - 3 : labels.count - 2
+        let domain = at >= 0 ? labels[at] : plain
+        let words = labels.flatMap { $0.split(separator: "-").map(String.init) }
+        for brand in brands.keys where words.contains(brand) && domain != brand { return "lookalike host" }
         return nil
     }
 
@@ -161,7 +171,7 @@ enum Spam {
         let squeezed = text.filter { !$0.isWhitespace }
         return words.compactMap { kind, english, persian in
             let en = english.contains { phrase in text.range(of: #"\b"# + phrase + #"\b"#, options: .regularExpression) != nil }
-            let fa = persian.contains { squeezed.contains($0.filter { !$0.isWhitespace }) }
+            let fa = persian.contains { squeezed.contains(normalise($0).filter { !$0.isWhitespace }) } // the lists normalised too (آ → ا)
             return en || fa ? kind : nil
         }
     }
@@ -172,7 +182,7 @@ enum Spam {
         ("prize", ["you(?:'ve| have)? won", "winner", "congratulations", "prize", "reward", "gift card", "free gift", "lottery",
                    "claim (?:your|now|it)", "selected (?:for|to)", "jackpot", "voucher", "free (?:gb|data|iphone|entry)"],
                   ["جایزه", "برنده", "قرعه کشی", "هدیه", "تبریک", "شانس", "رایگان", "کد تخفیف", "تخفیف ویژه", "سهام عدالت"]),
-        ("payment", ["pay", "payment", "fee", "fine", "toll", "refund", "unpaid", "outstanding", "overdue", "customs", "charges?",
+        ("payment", ["pay", "payment", "fee", "toll", "refund", "unpaid", "outstanding", "overdue", "customs", "charges?",
                      "debt", "deposit", "billing", "tax rebate"],
                     ["پرداخت", "واریز", "هزینه", "جریمه", "خلافی", "بدهی", "یارانه", "عوارض", "بازپرداخت", "گمرک", "عودت وجه", "شارژ رایگان"]),
         ("urgency", ["urgent", "immediately", "within \\d+ ?(?:hours?|hrs?|days?|minutes?)", "final (?:notice|reminder|warning)",
@@ -185,17 +195,4 @@ enum Spam {
                     ["مسدود", "ابلاغیه", "احراز هویت", "تعلیق", "غیرفعال", "بروزرسانی اطلاعات", "به روز رسانی اطلاعات", "تایید هویت",
                      "پرونده", "شکایت", "سامانه ثنا", "اطلاعات کارت", "رمز دوم", "cvv2"]),
     ]
-
-    // MARK: sender
-
-    /// A person's mobile (Iranian 09…, +98 9…, 0098 9…), or any number written in full with a country code: such a
-    /// sender with a link is more suspect than a service line (3000…, "MyBank").
-    static func isFullMobile(_ sender: String) -> Bool {
-        let n = normalise(sender)
-        let d = n.filter(\.isNumber)
-        if d.hasPrefix("989"), d.count == 12 { return true }
-        if d.hasPrefix("00989"), d.count == 14 { return true }
-        if d.hasPrefix("09"), d.count == 11 { return true }
-        return n.hasPrefix("+") && d.count >= 10 && !d.hasPrefix("98")
-    }
 }

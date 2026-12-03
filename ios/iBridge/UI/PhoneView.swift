@@ -25,6 +25,8 @@ struct PhoneView: View {
     /// The scroll view's visible height (above the tab bar) and its content's height.
     @State private var viewport: CGFloat = 0
     @State private var content: CGFloat = 0
+    /// The most items known to fit; back to three when the space or the items change.
+    @State private var ceiling = 3
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -58,15 +60,11 @@ struct PhoneView: View {
                     }
                 }
                 .padding(.bottom, 14)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { content = $0; shrink() }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { content = $0; refit() }
+                .onChange(of: store.activity(limit: 3).map(\.id)) { ceiling = 3; refit() }
             }
             // Whether or not the scroll view's frame runs under the bars, this is the part between them.
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom }) { viewport = $0; fit = 3; shrink() }
-            // Whatever is above the feed may change its height: start from three again, then shrink to fit.
-            .onChange(of: store.link) { fit = 3 }
-            .onChange(of: store.callsReady) { fit = 3 }
-            .onChange(of: store.runs.count) { fit = 3 }
-            .onChange(of: store.activity(limit: 3).map(\.id)) { fit = 3 }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom }) { viewport = $0; ceiling = 3; refit() }
             .background(Palette.groupedBg)
             .navigationTitle("Phone")
             .toolbar(.hidden, for: .navigationBar)
@@ -93,9 +91,12 @@ struct PhoneView: View {
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
     }
 
-    /// One item fewer while the content runs under the tab bar (never under one).
-    private func shrink() {
-        if content > viewport + 0.5, viewport > 0, fit > 1 { fit -= 1 }
+    /// One item fewer while the content runs under the tab bar (never under one), and that count becomes the ceiling;
+    /// one more while there is room for a row, up to the ceiling. A measure taken mid-layout can't leave it short for good.
+    private func refit() {
+        guard viewport > 0 else { return }
+        if content > viewport + 0.5, fit > 1 { fit -= 1; ceiling = fit }
+        else if viewport - content > 44, fit < ceiling { fit += 1 }
     }
 
     /// A text opens its chat; a call its contact, or calls back when the number has no contact.

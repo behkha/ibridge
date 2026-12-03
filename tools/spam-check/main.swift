@@ -8,6 +8,7 @@ import Foundation
 //   2. A contact is never flagged (the copy marked `contact`).
 //   3. Wording alone never flags: the copy with every link taken out is never flagged.
 //   4. A chat the user wrote in is never flagged, nor is an outgoing text.
+//   5. A link alone never flags, whoever sends it: a text whose only reason is a link is never flagged.
 
 struct Sample {
     enum Label { case spam, ok }
@@ -49,9 +50,12 @@ let samples: [Sample] = [
     Sample(label: o, sender: "+989351234567", body: "Urgent!! call me now, my phone is about to die", contact: true),
     Sample(label: o, sender: "+989121234567", body: "سلام، من علی‌ام از کلاس زبان. شماره‌مو ذخیره کن"),
     Sample(label: o, sender: "+989121234567", body: "Did you get the prize money from the tournament? Congratulations again!"),
-    // Strangers with harmless links: the contract's rules flag a full mobile number sending any link (2 + 1).
+    // Strangers with harmless links: a link alone never flags.
     Sample(label: o, sender: "+989101112233", body: "Hey it's Sam from the flat viewing, the listing is https://divar.ir/v/apt-21"),
     Sample(label: o, sender: "+4917612345678", body: "Here's the recording from the meeting: youtu.be/dQw4w9WgXcQ"),
+    Sample(label: o, sender: "+4917698765432", body: "The lamp I'm selling: https://www.amazon.de/dp/B0C1X2Y3Z4 and the shop is at maps.google.co.uk/?q=lamp"),
+    Sample(label: o, sender: "+989128887766", body: "Pay me back at paypal.me/ali or bank transfer, the receipt is on apple.co/3xY. Email john.me@gmail.com"),
+    Sample(label: o, sender: "+989123331122", body: "Rent is 1.200.000.000/month. This.is fine, see postbank.ir/branches"),
     // Iranian phishing and prize spam.
     Sample(label: s, sender: "+989000412233", body: "Your parcel is held at customs. Pay the fee today: bit.ly/3xPost"),
     Sample(label: s, sender: "+989300771204", body: "Your bank card is blocked. Confirm your details at sep-bank.co/verify"),
@@ -92,6 +96,7 @@ for x in samples {
     let f = Spam.check(input)
     if f { flagged += 1 }
     print(line(x, sc, f))
+    if Set(sc.reasons).isSubset(of: ["link"]), f { broken.append("a link alone flagged: \(x.body)") }
     if f != (x.label == .spam) { mismatches.append("\(f ? "flagged, labelled ok" : "missed, labelled spam"): \(x.body.prefix(60))") }
 
     // The invariants, on changed copies of every text.
@@ -113,7 +118,7 @@ for x in samples {
 print("\n\(samples.count) texts, \(flagged) flagged; \(samples.filter { $0.label == .spam }.count) labelled spam")
 print(mismatches.isEmpty ? "label mismatches: none" : "label mismatches (reported, not failures):\n  " + mismatches.joined(separator: "\n  "))
 if broken.isEmpty {
-    print("invariants: hold on all \(samples.count) texts × 5 changed copies")
+    print("invariants: hold on all \(samples.count) texts and 5 changed copies of each")
 } else {
     print("INVARIANTS BROKEN:\n  " + broken.joined(separator: "\n  "))
     exit(1)
