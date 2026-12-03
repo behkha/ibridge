@@ -8,6 +8,7 @@ enum Route: Hashable {
     case contact(String)
     case settings
     case activity
+    case appIcon
 }
 
 private struct OpenRouteKey: EnvironmentKey {
@@ -31,6 +32,7 @@ extension View {
                 case .contact(let id): ContactPage(id: id)
                 case .settings: SettingsPage()
                 case .activity: ActivityPage()
+                case .appIcon: AppIconPage()
                 }
             }
             .environment(\.openRoute) { path.wrappedValue.append($0) }

@@ -18,7 +18,8 @@ final class AppLock {
     /// The device has a passcode, so the lock can work at all.
     let available: Bool
 
-    @ObservationIgnored private let store: Store
+    /// The lock cover draws the chosen app icon from it.
+    @ObservationIgnored let store: Store
     @ObservationIgnored private let demo: Bool
     @ObservationIgnored private var needsAuth: Bool
     @ObservationIgnored private var authenticating = false
@@ -135,7 +136,7 @@ struct LockCover: View {
 
     var body: some View {
         VStack(spacing: 22) {
-            AppIconView(size: 84)
+            AppIconView(icon: lock.store.appIcon, size: 84)
             Text("iBridge is locked").font(.app(28, .bold)).foregroundStyle(Palette.ink)
             if let glyph {
                 Image(systemName: glyph).font(.system(size: 58, weight: .light)).foregroundStyle(Palette.accent)
@@ -165,15 +166,18 @@ struct LockCover: View {
     }
 }
 
-/// The app's mark as the mockups draw it: the link glyph on the accent colour. (The icon set has no image yet: stage 3.)
+/// An app icon as the home screen shows it, drawn by the same code that renders the icon sets (`IconArt.swift`).
 struct AppIconView: View {
+    var icon: AppIcon
     var size: CGFloat
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
-            .fill(Palette.accent)
+        let shape = RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+        Canvas { ctx, s in ctx.withCGContext { icon.draw(in: $0, side: s.width) } }
             .frame(width: size, height: size)
-            .overlay { LinkGlyph(linked: true, color: .white).scaleEffect(size * 0.58 / 30) }
+            .clipShape(shape)
+            .overlay { if icon.colour == .white { shape.strokeBorder(Color(hex: 0xDADEE5), lineWidth: 1) } }
+            .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
     }
 }

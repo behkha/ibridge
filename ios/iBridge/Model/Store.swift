@@ -35,7 +35,15 @@ final class Store {
     var followDND = UserDefaults.standard.bool(forKey: "follow-dnd") {
         didSet { if !isDemo { UserDefaults.standard.set(followDND, forKey: "follow-dnd") } }
     }
-    var messages: [String: SMS] = [:]
+    /// Possible spam is flagged (stage 3); on by default.
+    var spamFilter = UserDefaults.standard.object(forKey: "spam-filter") as? Bool ?? true {
+        didSet { if !isDemo { UserDefaults.standard.set(spamFilter, forKey: "spam-filter") } }
+    }
+    /// Senders the user said are not spam (`Notify.person` keys). Kept apart from the texts, so a sync never undoes it.
+    var notSpam: Set<String> = []
+    /// The icon on the home screen; read from iOS at launch, changed by the picker.
+    var appIcon = AppIcon.standard
+    var messages: [String: SMS] = [:] { didSet { wroteTo = nil } }
     var calls: [String: Call] = [:]
     var contacts: [Contact] = [] { didSet { byDigits = nil } }
     /// Contact by the last 9 digits of its numbers; rebuilt when contacts change.
@@ -71,7 +79,7 @@ final class Store {
     /// A one-off problem to show the user, e.g. a text that failed to send.
     var alert: String?
     /// Texts and read marks waiting for a live link, oldest first.
-    var outbox: [Outgoing] = []
+    var outbox: [Outgoing] = [] { didSet { wroteTo = nil } }
     var pendingRead: Set<String> = []
     /// Conversations kept on top, oldest pin first. iPhone only.
     var pinnedChats: [PinnedChat] = []
@@ -198,7 +206,7 @@ final class Store {
             let title = items.compactMap(\.name).first ?? contactName(for: last.addr) ?? last.addr
             let rank = pinRank(last.addr)
             return (ThreadRow(id: id, addr: last.addr, title: title, last: last, unread: items.filter { $0.incoming && !$0.read }.count,
-                             pinned: rank != nil), rank)
+                             pinned: rank != nil, spam: isSpam(last)), rank)
         }.sorted { a, b in
             switch (a.rank, b.rank) {
             case let (x?, y?) where x != y: x < y
@@ -310,6 +318,34 @@ final class Store {
         return t
     }
 
+    // MARK: spam (contract stage 3)
+
+    /// Content scores by text id: a list draws its rows often, the score depends on the text alone.
+    @ObservationIgnored private var spamScores: [String: Int] = [:]
+    /// People the user has written to (`Notify.person` keys); rebuilt when texts or the outbox change.
+    @ObservationIgnored private var wroteTo: Set<String>?
+
+    /// The gates (filter on, not marked "Not spam", incoming, no one-time code, not a contact, a chat never written in)
+    /// are read live, so a sender who becomes a contact or gets a reply is no longer flagged; the score is cached.
+    func isSpam(_ s: SMS) -> Bool {
+        guard spamFilter, s.incoming, s.code == nil else { return false }
+        let person = Notify.person(s.addr)
+        guard !notSpam.contains(person), contact(for: s.addr) == nil else { return false }
+        if wroteTo == nil {
+            wroteTo = Set(messages.values.filter { !$0.incoming }.map { Notify.person($0.addr) } + outbox.map { Notify.person($0.to) })
+        }
+        guard wroteTo?.contains(person) == false else { return false }
+        if let points = spamScores[s.id] { return points >= Spam.threshold }
+        let points = Spam.score(sender: s.addr, body: s.body).points
+        spamScores[s.id] = points
+        return points >= Spam.threshold
+    }
+
+    func markNotSpam(_ addr: String) {
+        notSpam.insert(Notify.person(addr))
+        save()
+    }
+
     // MARK: incoming messages (PROTOCOL.md 6)
 
     /// Pages of texts that arrived and are not stored yet.
@@ -363,7 +399,7 @@ final class Store {
             Notify.clearTexts(ids)
         case "sms.gone":
             let ids = m["ids"] as? [String] ?? []
-            ids.forEach { messages[$0] = nil; pinnedTexts[$0] = nil }
+            ids.forEach { messages[$0] = nil; pinnedTexts[$0] = nil; spamScores[$0] = nil }
             Notify.clearTexts(ids)
         case "otp":
             if let code = m.str("code"), let ts = m.date("ts") {
@@ -418,7 +454,7 @@ final class Store {
     private func insert(_ s: SMS, notify: Bool) {
         var s = s
         let old = messages[s.id]
-        if let old, old.addr != s.addr || old.body != s.body { pinnedTexts[s.id] = nil } // a reused id: another text
+        if let old, old.addr != s.addr || old.body != s.body { pinnedTexts[s.id] = nil; spamScores[s.id] = nil } // a reused id: another text
         if old?.read == true { s.read = true } // read never turns back to unread (PROTOCOL.md "Read state")
         let onScreen = openThread == s.thread && UIApplication.shared.applicationState == .active && !locked
         if onScreen && s.incoming && !s.read { s.read = true; pendingRead.insert(s.id) } // sent once apply() is done
@@ -431,7 +467,8 @@ final class Store {
             outbox.remove(at: i) // Android's record of a text sent from here replaces the pending copy
         }
         if notify && old == nil && s.incoming && !s.read {
-            Notify.text(s, from: s.name ?? contactName(for: s.addr) ?? s.addr, callable: callsReady && Self.dialable(s.addr), quiet: quiet)
+            // Possible spam arrives silently, like a text while Do Not Disturb is followed.
+            Notify.text(s, from: s.name ?? contactName(for: s.addr) ?? s.addr, callable: callsReady && Self.dialable(s.addr), quiet: quiet || isSpam(s))
         }
     }
 
@@ -608,6 +645,7 @@ final class Store {
         var statusAt: Date?
         var awaySince: Date?
         var awayLog: [AwayPeriod]?
+        var notSpam: [String]?
     }
 
     nonisolated private static var file: URL {
@@ -639,6 +677,7 @@ final class Store {
         status = s.status
         statusAt = s.statusAt
         awayLog = s.awayLog ?? []
+        notSpam = Set(s.notSpam ?? [])
         // Away when the app was last running: it still is until the link is live, since the time the link went.
         if peer != nil, let a = s.awaySince { awaySince = a; link = .outOfReach(since: a) }
         showRuns()
@@ -678,7 +717,7 @@ final class Store {
         Saved(messages: Array(messages.values), calls: Array(calls.values), contacts: contacts, code: latestCode, tints: tints, cursors: cursors, owner: dataOwner,
                       outbox: outbox, read: Array(pendingRead), runs: runs,
                       pinnedChats: pinnedChats, pinnedTexts: pinnedTexts, stars: pendingStars, contactsVersion: contactsVersion, contactsDue: contactsDue,
-                      status: status, statusAt: statusAt, awaySince: awaySince, awayLog: awayLog)
+                      status: status, statusAt: statusAt, awaySince: awaySince, awayLog: awayLog, notSpam: Array(notSpam))
     }
 
     nonisolated private static func write(_ s: Saved) {

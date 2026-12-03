@@ -6,6 +6,8 @@ import UIKit
 /// dictating (the composer listening). The swipe to call is driven by `ios/Shots`, not a scenario.
 /// Stage 2: phone (the Phone tab linked), phone-offline (out of reach), settings (the Settings page behind the gear),
 /// activity (All activity), contacts-birthday (a contact page with a birthday and notes).
+/// Stage 3: spam (Messages with a possible-spam row), spam-chat (its conversation with the banner), icon (the app icon
+/// picker, pushed from Settings); settings and icon show the handset on green as the chosen icon, as the mockup does.
 /// Android relays calls in all of them (call key, blue call-back icons) except keypad-text and settings (the Settings row).
 /// No Bluetooth, no persistence.
 enum Demo {
@@ -13,7 +15,7 @@ enum Demo {
 
     static func scenario() -> Scenario? {
         guard let name = UserDefaults.standard.string(forKey: "demo") else { return nil }
-        let tabs = ["calls": 1, "keypad": 2, "contacts": 3, "settings": 4, "phone": 4, "activity": 4]
+        let tabs = ["calls": 1, "keypad": 2, "contacts": 3, "settings": 4, "phone": 4, "activity": 4, "icon": 4]
         return Scenario(name: name, tab: tabs.first { name.hasPrefix($0.key) }?.value ?? 0)
     }
 
@@ -185,6 +187,17 @@ enum Demo {
                 : "Flat 12, 4th floor. The buzzer doesn’t work, call from downstairs."
         }
         if s.name == "jump" { store.demoThread = "+989121110001"; store.demoJump = 2 }
+        // Stage 3 (mockup F4 sections 3 and 4): an unknown mobile number with a shortened link and a fee to pay.
+        if s.name.hasPrefix("spam") {
+            n += 1
+            let body = fa ? "مرسوله شما در گمرک مانده است. هزینه را امروز پرداخت کنید: bit.ly/3xPost"
+                : "Your parcel is held at customs. Pay the fee today: bit.ly/3xPost"
+            store.messages["\(n)"] = SMS(id: "\(n)", thread: "+989000412233", addr: "+989000412233", name: nil, body: body,
+                                         ts: today(13, 2), dir: "in", read: true, sim: 2, state: "ok")
+            if s.name == "spam-chat" { store.demoThread = "+989000412233" }
+        }
+        if s.name == "settings" || s.name == "icon" { store.appIcon = AppIcon(glyph: .handset, colour: .green) }
+        if s.name == "icon" { store.demoPage = "icon" }
         if s.name == "dictating" {
             store.demoThread = "+989121110001"
             store.demoDictation = fa ? "دارم میام، ده دقیقه دیگه" : "I’m on my way, ten more minutes"

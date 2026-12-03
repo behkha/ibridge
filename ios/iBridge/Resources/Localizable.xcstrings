@@ -1420,6 +1420,196 @@
           }
         }
       }
+    },
+    "Not spam": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هرزنامه نیست"
+          }
+        }
+      }
+    },
+    "Possible spam": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "احتمالاً هرزنامه"
+          }
+        }
+      }
+    },
+    "Possible spam. The link is switched off.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "احتمالاً هرزنامه. پیوند غیرفعال شده است."
+          }
+        }
+      }
+    },
+    "App icon": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نماد برنامه"
+          }
+        }
+      }
+    },
+    "Spam filter": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فیلتر هرزنامه"
+          }
+        }
+      }
+    },
+    "The app icon wasn’t changed. Try again.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نماد برنامه عوض نشد. دوباره امتحان کنید."
+          }
+        }
+      }
+    },
+    "Handset": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گوشی تلفن"
+          }
+        }
+      }
+    },
+    "Bubble": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حباب پیام"
+          }
+        }
+      }
+    },
+    "Link": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیوند"
+          }
+        }
+      }
+    },
+    "Bridge": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پل"
+          }
+        }
+      }
+    },
+    "iB": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iB"
+          }
+        }
+      }
+    },
+    "Green": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سبز"
+          }
+        }
+      }
+    },
+    "Blue": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آبی"
+          }
+        }
+      }
+    },
+    "Ink": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سرمه‌ای"
+          }
+        }
+      }
+    },
+    "Orange": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نارنجی"
+          }
+        }
+      }
+    },
+    "Pink": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صورتی"
+          }
+        }
+      }
+    },
+    "Indigo": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نیلی"
+          }
+        }
+      }
+    },
+    "Teal": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سبزآبی"
+          }
+        }
+      }
+    },
+    "White": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سفید"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

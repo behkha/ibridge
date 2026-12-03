@@ -20,3 +20,8 @@ tools/interop/.kotlin/
 android/.kotlin/
 research/
 build-ipa/
+tools/spam-check/build/
+tools/app-icons/build/
+# Rendered by tools/app-icons (CI runs it before the build).
+ios/iBridge/Resources/Assets.xcassets/AppIcon-*.appiconset/
+ios/iBridge/Resources/Assets.xcassets/AppIcon.appiconset/*.png

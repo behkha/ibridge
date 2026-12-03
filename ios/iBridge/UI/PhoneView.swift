@@ -20,6 +20,11 @@ struct PhoneView: View {
     @Environment(\.central) private var central
     @Environment(\.startPairing) private var startPairing
     @State private var path: [Route] = []
+    /// Newest items shown under the card: up to three, as many as keep "All activity" clear of the tab bar at rest.
+    @State private var fit = 3
+    /// The scroll view's visible height (above the tab bar) and its content's height.
+    @State private var viewport: CGFloat = 0
+    @State private var content: CGFloat = 0
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -30,7 +35,7 @@ struct PhoneView: View {
                         PhoneCard().padding(.horizontal, 16).padding(.top, 4)
                         if !store.callsReady { Group14 { CallsRow() } }
                         if store.link == .linked { Group14 { LeftBehindRow() } }
-                        let items = store.activity(limit: 3)
+                        let items = store.activity(limit: fit)
                         if !items.isEmpty {
                             ActivityList(items: items, open: open) {
                                 Button { path.append(.activity) } label: {
@@ -52,15 +57,23 @@ struct PhoneView: View {
                         Group14 { SettingsRow(title: "Pair with your Android phone", color: Palette.accent, action: startPairing) }
                     }
                 }
-                .padding(.bottom, 24)
+                .padding(.bottom, 14)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { content = $0; shrink() }
             }
+            // Whether or not the scroll view's frame runs under the bars, this is the part between them.
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom }) { viewport = $0; fit = 3; shrink() }
+            // Whatever is above the feed may change its height: start from three again, then shrink to fit.
+            .onChange(of: store.link) { fit = 3 }
+            .onChange(of: store.callsReady) { fit = 3 }
+            .onChange(of: store.runs.count) { fit = 3 }
+            .onChange(of: store.activity(limit: 3).map(\.id)) { fit = 3 }
             .background(Palette.groupedBg)
             .navigationTitle("Phone")
             .toolbar(.hidden, for: .navigationBar)
             .routes($path)
             .onAppear {
                 guard path.isEmpty, let page = store.demoPage else { return }
-                path = [page == "activity" ? .activity : .settings]
+                path = page == "activity" ? [.activity] : page == "icon" ? [.settings, .appIcon] : [.settings]
             }
         }
     }
@@ -78,6 +91,11 @@ struct PhoneView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+    }
+
+    /// One item fewer while the content runs under the tab bar (never under one).
+    private func shrink() {
+        if content > viewport + 0.5, viewport > 0, fit > 1 { fit -= 1 }
     }
 
     /// A text opens its chat; a call its contact, or calls back when the number has no contact.
@@ -407,7 +425,27 @@ struct SettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                if lock.available { Group14 { LockRow() } }
+                Group14 {
+                    if UIApplication.shared.supportsAlternateIcons || store.isDemo {
+                        NavigationLink(value: Route.appIcon) {
+                            HStack(spacing: 10) {
+                                Text("App icon").font(.app(17)).foregroundStyle(Palette.ink)
+                                Spacer()
+                                AppIconView(icon: store.appIcon, size: 28)
+                                Chevron()
+                            }
+                            .padding(.horizontal, 16).frame(minHeight: 48)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider16()
+                    }
+                    if lock.available {
+                        LockRow()
+                        Divider16()
+                    }
+                    SpamRow()
+                }
                 if store.peer != nil {
                     Group14 {
                         LeftBehindRow()
@@ -435,6 +473,15 @@ struct SettingsPage: View {
         } message: {
             Text("This iPhone stops getting texts and calls until you pair again.")
         }
+    }
+}
+
+private struct SpamRow: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        SwitchRow(title: "Spam filter", isOn: $store.spamFilter)
     }
 }
 

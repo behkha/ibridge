@@ -25,6 +25,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.ibridge.ios
         PRODUCT_NAME: iBridge
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The 48 alternates `AppIcon-<glyph>-<colour>` rendered by tools/app-icons: actool lists every icon set in the
+        # catalog under CFBundleAlternateIcons.
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: "YES"
     info:
       path: iBridge/Info.plist
       properties:

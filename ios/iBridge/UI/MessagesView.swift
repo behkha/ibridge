@@ -46,6 +46,9 @@ struct MessagesView: View {
                             }
                             .contextMenu {
                                 Button { store.togglePin(chat: row.addr) } label: { pin }
+                                if row.spam {
+                                    Button { store.markNotSpam(row.addr) } label: { Label("Not spam", systemImage: "checkmark.circle") }
+                                }
                                 if callable(row) {
                                     Button { central?.calls.dial(row.addr) } label: { Label("Call", systemImage: "phone") }
                                 }
@@ -82,10 +85,15 @@ private struct ThreadCell: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Avatar(title: Fmt.digits(row.title), tint: store.tintColor(for: row.addr, title: row.title), image: store.photos.image(store.contact(for: row.addr)))
+            if row.spam {
+                SpamAvatar(size: 48)
+            } else {
+                Avatar(title: Fmt.digits(row.title), tint: store.tintColor(for: row.addr, title: row.title), image: store.photos.image(store.contact(for: row.addr)))
+            }
             VStack(alignment: .leading, spacing: Font.isPersian ? 0 : 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(row.title == row.addr ? Fmt.ltr(Fmt.phone(row.title)) : Fmt.digits(row.title)).font(.app(Font.isPersian ? 16 : 17, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(row.title == row.addr ? Fmt.ltr(Fmt.phone(row.title)) : Fmt.digits(row.title)).font(.app(Font.isPersian ? 16 : 17, .semibold))
+                        .foregroundStyle(row.spam ? Palette.preview : Palette.ink).lineLimit(1)
                     Spacer(minLength: 0)
                     if row.pinned {
                         Image(systemName: "pin.fill").font(.system(size: 13)).foregroundStyle(Palette.accent).accessibilityLabel("Pinned").padding(.trailing, -3)
@@ -93,12 +101,15 @@ private struct ThreadCell: View {
                     Text(Fmt.when(row.last.ts)).font(.app(Font.isPersian ? 14 : 15)).foregroundStyle(Palette.secondary)
                 }
                 HStack(alignment: .top, spacing: 8) {
-                    Text(row.last.body)
-                        .font(.app(Font.isPersian ? 14 : 15)).foregroundStyle(Palette.preview)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2).lineSpacing(Font.isPersian ? 4 : 2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .environment(\.layoutDirection, Fmt.isRTL(row.last.body) ? .rightToLeft : .leftToRight) // each preview in its own direction
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.last.body)
+                            .font(.app(Font.isPersian ? 14 : 15)).foregroundStyle(row.spam ? Palette.numberTint : Palette.preview)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(row.spam ? 1 : 2).lineSpacing(Font.isPersian ? 4 : 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .environment(\.layoutDirection, Fmt.isRTL(row.last.body) ? .rightToLeft : .leftToRight) // each preview in its own direction
+                        if row.spam { SpamTag() }
+                    }
                     if row.unread > 0 {
                         Text(Fmt.digits("\(row.unread)"))
                             .font(.app(13, .semibold)).foregroundStyle(.white)
@@ -142,8 +153,12 @@ struct ConversationView: View {
         let title = items.last?.name ?? store.contactName(for: addr) ?? Fmt.phone(addr)
         let sims = store.status?.sims.count ?? 0
         let sim = items.last.flatMap { $0.sim > 0 ? $0.sim : nil } ?? store.status?.sims.first?.sim // 0: a queued text on the default SIM
+        let spam = Set(items.filter(store.isSpam).map(\.id))
         VStack(spacing: 0) {
             titleLines(title, addr)
+            if !spam.isEmpty {
+                SpamBanner { store.markNotSpam(addr) }.padding(.horizontal, 16).padding(.bottom, 6)
+            }
             if case .outOfReach(let since) = store.link {
                 OutOfReachStrip(name: store.peerName, since: since,
                                 message: "\(Fmt.isolate(store.peerName)) is out of reach since \(Fmt.time(since)). Texts arrive when it’s back.")
@@ -172,7 +187,7 @@ struct ConversationView: View {
                             }
                             Bubble(message: m, lastInGroup: next.map { !Self.sameGroup(m, $0) } ?? true, canRetry: store.peer != nil,
                                    waiting: String(localized: "Waiting for \(Fmt.isolate(store.peerName))"),
-                                   pinned: store.pinnedTexts[m.id] != nil,
+                                   pinned: store.pinnedTexts[m.id] != nil, spam: spam.contains(m.id),
                                    // A text still in the outbox has no Android id to pin by.
                                    togglePin: m.id.hasPrefix("out-") ? nil : { pinShown = 0; store.togglePin(text: m, in: items) }) {
                                 // Resend; the new copy replaces the failed one here (Android keeps its own record).
@@ -224,7 +239,9 @@ struct ConversationView: View {
             ToolbarItem(placement: .principal) {
                 let contact = store.contact(for: addr)
                 let avatar = Avatar(title: Fmt.digits(title), tint: store.tintColor(for: addr, title: title), size: 38, image: store.photos.image(contact))
-                if let contact {
+                if items.last.map(store.isSpam) == true {
+                    SpamAvatar(size: 38)
+                } else if let contact {
                     NavigationLink(value: Route.contact(contact.id)) { avatar }.buttonStyle(.plain).accessibilityLabel(contact.name)
                 } else {
                     avatar
@@ -417,8 +434,26 @@ private struct Bubble: View {
     var canRetry: Bool
     var waiting: String
     var pinned: Bool
+    /// Possible spam: its links stay plain text until the sender is marked "Not spam".
+    var spam = false
     var togglePin: (() -> Void)?
     var retry: () -> Void
+
+    /// Links open (Safari, or the app that owns them), except in possible spam, where they are greyed and dotted.
+    private var text: AttributedString {
+        var a = AttributedString(message.body)
+        for l in Spam.links(in: message.body) {
+            guard let lo = AttributedString.Index(l.range.lowerBound, within: a), let hi = AttributedString.Index(l.range.upperBound, within: a) else { continue }
+            if spam {
+                a[lo..<hi].foregroundColor = Palette.numberTint
+                a[lo..<hi].underlineStyle = Text.LineStyle(pattern: .dot)
+            } else if let url = URL(string: l.url) {
+                a[lo..<hi].link = url
+                a[lo..<hi].underlineStyle = .single
+            }
+        }
+        return a
+    }
 
     var body: some View {
         let m = message
@@ -426,7 +461,8 @@ private struct Bubble: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: m.incoming ? tail : 18,
                                            bottomTrailingRadius: m.incoming ? 18 : tail, topTrailingRadius: 18)
         VStack(alignment: m.incoming ? .leading : .trailing, spacing: 2) {
-            Text(m.body)
+            Text(text)
+                .tint(m.incoming ? Palette.accent : .white)
                 .font(.app(Font.isPersian || Fmt.isRTL(m.body) ? 16 : 17)).lineSpacing(Font.isPersian || Fmt.isRTL(m.body) ? 6 : 2)
                 .multilineTextAlignment(.leading)
                 // Each text runs in its own direction: Persian aligns right even in the English app, and vice versa.
@@ -465,5 +501,49 @@ private struct Bubble: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: m.incoming ? .leading : .trailing)
+    }
+}
+
+/// Possible spam's avatar: the warning sign on grey.
+struct SpamAvatar: View {
+    var size: CGFloat
+
+    var body: some View {
+        Image(systemName: "exclamationmark.triangle").font(.system(size: size * 0.42, weight: .medium))
+            .foregroundStyle(Palette.away)
+            .frame(width: size, height: size)
+            .background(Palette.field, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SpamTag: View {
+    var body: some View {
+        Text("Possible spam").font(.app(12, .semibold)).foregroundStyle(Palette.awayInk)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(Palette.awayBg, in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// Above a conversation with possible spam. Nothing is deleted or blocked; "Not spam" clears it for this sender.
+private struct SpamBanner: View {
+    var notSpam: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label { Text("Possible spam. The link is switched off.") } icon: {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: 16, weight: .medium))
+            }
+            .font(.app(14)).foregroundStyle(Palette.awayInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: notSpam) {
+                Text("Not spam").font(.app(14, .semibold)).foregroundStyle(Palette.accent)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 0)
+        .background(Palette.awayBg, in: RoundedRectangle(cornerRadius: 12))
     }
 }

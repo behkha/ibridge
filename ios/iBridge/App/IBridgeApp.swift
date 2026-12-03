@@ -63,7 +63,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         // Registered here, once the app has launched: from the SwiftUI App init the call category's
         // Decline / Text back buttons were silently missing on a real iPhone.
-        if Demo.scenario() == nil { Notify.setUp() }
+        if Demo.scenario() == nil {
+            Notify.setUp()
+            // iOS keeps the chosen icon; an unknown name (none should exist) shows as the standard one.
+            MainActor.assumeIsolated { Self.store?.appIcon = AppIcon(setName: application.alternateIconName) ?? .standard }
+        }
         return true
     }
 

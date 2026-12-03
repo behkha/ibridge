@@ -111,6 +111,8 @@ struct ThreadRow: Identifiable, Equatable {
     var last: SMS
     var unread: Int
     var pinned = false
+    /// Its newest text is possible spam: greyed, with the warning avatar and the tag.
+    var spam = false
 }
 
 extension Dictionary where Key == String, Value == Any {

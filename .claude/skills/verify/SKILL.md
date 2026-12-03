@@ -75,4 +75,10 @@ Push to `main` of the public repo behkha/ibridge; `.github/workflows/build.yml` 
 gh run watch <id> --exit-status
 gh run download <id> -n ios-screenshots -D design/evidence/ios
 ```
+Whole app, locally, before a push (Mac Catalyst against the CLT 26.5 SDK; catches what `-typecheck` misses, not iOS-only APIs or the string catalog):
+```bash
+SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+swiftc -emit-sil -wmo -module-name iBridge -o /tmp/ib.sil -target arm64-apple-ios17.0-macabi -sdk $SDK -F $SDK/System/iOSSupport/System/Library/Frameworks -I $SDK/System/iOSSupport/usr/include -swift-version 5 $(find ios/iBridge -name '*.swift')
+```
+Stage 3 checks (also run in CI): `tools/spam-check/run.sh` (spam scorer over sample texts; exits 1 when an invariant breaks) and `tools/app-icons/run.sh [catalog]` (renders and checks the 49 icon sets; the PNGs are not committed). CI's last iOS step prints the alternate icons found in both apps' Info.plist and Assets.car.
 Core Swift files can be type-checked locally: `swiftc -typecheck ios/iBridge/Core/*.swift ios/iBridge/Model/*.swift ios/iBridge/Link/*.swift` (UI files need the iOS SDK).

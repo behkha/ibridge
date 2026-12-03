@@ -19,6 +19,11 @@ jobs:
             curl -fsSL -o "ios/iBridge/Resources/Vazirmatn-$w.ttf" \
               "https://raw.githubusercontent.com/rastikerdar/vazirmatn/v33.003/fonts/ttf/Vazirmatn-$w.ttf"
           done
+      # Stage 3: the spam scorer's check (invariants must hold), then the 49 app icon sets rendered into the catalog.
+      - name: Spam check
+        run: tools/spam-check/run.sh
+      - name: App icons
+        run: tools/app-icons/run.sh
       - name: Generate project
         run: cd ios && xcodegen
       - name: Build for Simulator
@@ -70,6 +75,22 @@ jobs:
               shot "${s#*:}$sfx" "${s%%:*}" "$lang" "$loc"
             done
           done
+      # Stage 3 (F4 sections 3 and 4): possible spam in Messages and in its chat, the app icon picker. Settings with its
+      # three rows is F4-settings and the Phone tab at rest F4-phone above. Same simulator.
+      - name: Screenshots (stage 3)
+        run: |
+          shot() {
+            xcrun simctl terminate booted app.ibridge.ios 2>/dev/null || true
+            xcrun simctl launch booted app.ibridge.ios -demo "$2" -AppleLanguages "($3)" -AppleLocale "$4"
+            sleep 7
+            xcrun simctl io booted screenshot "screenshots/F4-$1.png"
+          }
+          for l in "en en_US" "fa fa_IR"; do
+            set -- $l; lang=$1; loc=$2; if [ "$lang" = fa ]; then sfx=-fa; else sfx=; fi
+            for s in spam:spam spam-chat:spam-chat icon:icon; do
+              shot "${s#*:}$sfx" "${s%%:*}" "$lang" "$loc"
+            done
+          done
       # The swipe needs a real gesture: a UI-driving bundle (ios/Shots) saves F4-swipe(-fa).png. Never fails the build.
       - name: Screenshots (swipe to call)
         continue-on-error: true
@@ -97,6 +118,24 @@ jobs:
         with:
           name: ios-ipa-unsigned
           path: iBridge-unsigned.ipa
+      # The icons really are in both apps: 48 alternates in Info.plist and in Assets.car, the primary one too.
+      - name: App icons in the bundles
+        run: |
+          for app in build/Build/Products/Debug-iphonesimulator/iBridge.app Payload/iBridge.app; do
+            python3 - "$app/Info.plist" <<'PY'
+          import plistlib, sys
+          p = plistlib.load(open(sys.argv[1], "rb"))
+          icons = p["CFBundleIcons"]
+          alt = icons.get("CFBundleAlternateIcons", {})
+          print(sys.argv[1], "primary", icons["CFBundlePrimaryIcon"].get("CFBundleIconName"), icons["CFBundlePrimaryIcon"].get("CFBundleIconFiles"), "alternates", len(alt))
+          print("  e.g.", sorted(alt)[:3], alt.get("AppIcon-handset-green"))
+          assert len(alt) == 48, len(alt)
+          PY
+            xcrun assetutil --info "$app/Assets.car" > assets.json
+            python3 -c 'import json,collections; a=json.load(open("assets.json")); n=collections.Counter(x.get("Name") for x in a if str(x.get("Name","")).startswith("AppIcon")); print("  Assets.car icon sets", len(n), "images", sum(n.values())); assert len(n) == 49, len(n)'
+            ls "$app" | grep -c '^AppIcon.*png$' | xargs echo "  loose icon PNGs:"
+            du -sk "$app" | xargs echo "  app size (KB):"
+          done
 
   android:
     runs-on: ubuntu-latest
