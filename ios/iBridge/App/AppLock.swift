@@ -28,19 +28,22 @@ final class AppLock {
     init(store: Store, demo: Bool) {
         self.store = store
         self.demo = demo
+        // A local first: an @Observable class can't read its own property before every one is set.
+        let on: Bool
         if demo {
             biometry = .faceID // the Simulator has none; the screenshots show the phone's
             available = true
-            enabled = false
+            on = false
         } else {
             let ctx = LAContext()
             available = ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
             biometry = ctx.biometryType
-            enabled = UserDefaults.standard.bool(forKey: Self.key)
+            on = UserDefaults.standard.bool(forKey: Self.key)
         }
-        needsAuth = enabled
-        covered = enabled
-        store.locked = covered
+        enabled = on
+        needsAuth = on
+        covered = on
+        store.locked = on
     }
 
     /// Demo only: the cover, without a prompt.
