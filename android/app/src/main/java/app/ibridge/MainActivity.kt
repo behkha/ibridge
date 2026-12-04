@@ -43,6 +43,7 @@ import app.ibridge.service.BridgeService
 import app.ibridge.ui.C
 import app.ibridge.ui.CallsRow
 import app.ibridge.ui.CallsSheet
+import app.ibridge.ui.StepOpens
 import app.ibridge.ui.ChecklistScreen
 import app.ibridge.ui.HomeScreen
 import app.ibridge.ui.Item
@@ -76,6 +77,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumes.intValue++
         BridgeService.start(this)
+        CallAudio.init(this)
+        CallAudio.refresh()
         // Contacts were allowed before iBridge could set stars: Android grants the rest of the group without a dialog.
         if (!starAsked && granted(Manifest.permission.READ_CONTACTS) && !granted(Manifest.permission.WRITE_CONTACTS)) {
             starAsked = true
@@ -103,6 +106,18 @@ class MainActivity : ComponentActivity() {
             .putExtra(key, "toggle_adb_wireless").putExtra(":settings:show_fragment_args", Bundle().apply { putString(key, "toggle_adb_wireless") })
         else Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
         runCatching { startActivity(intent) }.onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+    }
+
+    private fun openStep(step: StepOpens) {
+        val intent = when (step) {
+            StepOpens.WIRELESS -> return openWirelessDebugging()
+            StepOpens.DEVELOPER -> Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            // HyperOS's "Background autostart" list; else iBridge's own app page, where HyperOS also shows Autostart.
+            StepOpens.AUTOSTART -> Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+        }
     }
 
     private fun openCallsFix(block: AudioBlock) {
@@ -200,7 +215,7 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        if (callsSheet) CallsSheet(audio, onOpenSettings = ::openWirelessDebugging, onDismiss = { callsSheet = false })
+        if (callsSheet) CallsSheet(audio, onOpen = ::openStep, onDismiss = { callsSheet = false })
 
         if (confirmUnlink) {
             val name = ui.peer?.name ?: ""

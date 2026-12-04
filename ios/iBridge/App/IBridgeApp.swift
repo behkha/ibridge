@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import UserNotifications
 
@@ -38,7 +39,7 @@ struct IBridgeApp: App {
             .environment(\.central, central)
             .accessibilityHidden(lock.covered) // VoiceOver must not reach what the cover hides
             .overlay { if lock.covered { LockCover(lock: lock) } }
-            .preferredColorScheme(.light)
+            .background(AppearanceKeeper())
         }
         .onChange(of: scenePhase, initial: true) { _, p in lock.phase(p) }
     }
@@ -62,6 +63,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     @MainActor static var store: Store?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let state = application.applicationState == .active ? "active" : application.applicationState == .inactive ? "inactive" : "background"
+        let why = (launchOptions ?? [:]).keys.map(\.rawValue).sorted().joined(separator: ",")
+        Logger(subsystem: "app.ibridge", category: "link").notice("launched, app state \(state, privacy: .public), options [\(why, privacy: .public)]")
         UNUserNotificationCenter.current().delegate = self
         // Registered here, once the app has launched: from the SwiftUI App init the call category's
         // Decline / Text back buttons were silently missing on a real iPhone.

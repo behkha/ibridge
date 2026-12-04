@@ -63,11 +63,11 @@ struct ActivityGlyph: View {
 
     private var fill: Color {
         switch kind {
-        case .text: Color(hex: 0xE8EFFD)
+        case .text: Palette.textBg
         case .code: Palette.codeBg
         case .callIn: Palette.linkedBg
         case .callOut: Palette.field
-        case .missed: Color(hex: 0xFDE8EB)
+        case .missed: Palette.missedBg
         case .away: Palette.awayBg
         }
     }

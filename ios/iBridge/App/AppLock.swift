@@ -156,7 +156,7 @@ struct LockCover: View {
             .padding(.top, glyph == nil ? 40 : 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.white)
+        .background(Palette.page)
         .ignoresSafeArea()
     }
 

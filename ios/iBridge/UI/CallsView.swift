@@ -4,6 +4,9 @@ struct CallsView: View {
     @Environment(Store.self) private var store
     var onPill: () -> Void
     @State private var missedOnly = false
+    @State private var moves = ListMoves()
+
+    private struct Shown: Equatable { var missed: Bool; var keys: [ListMoves.Key] }
 
     /// Consecutive calls from one number with the same outcome fold into one row: "Mom (2)".
     private var rows: [(call: Call, count: Int)] {
@@ -27,17 +30,23 @@ struct CallsView: View {
                 }
                 .pickerStyle(.segmented)
             }
-            if case .outOfReach(let since) = store.link {
+            if let since = Motion.shared.awaySince {
                 OutOfReachStrip(name: store.peerName, since: since,
                                 message: "\(store.peerName) is out of reach since \(Fmt.time(since)). Calling needs it nearby.")
+                    .transition(.opacity)
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(rows, id: \.call.id) { row in CallCell(call: row.call, count: row.count) }
+                    ForEach(rows, id: \.call.id) { row in
+                        CallCell(call: row.call, count: row.count).modifier(PushedRow(id: row.call.id, moves: moves))
+                    }
+                }
+                .onChange(of: Shown(missed: missedOnly, keys: rows.map { .init(id: $0.call.id, last: $0.call.id) })) { old, new in
+                    if old.missed == new.missed, store.syncProgress == nil, let m = ListMoves.between(old.keys, new.keys) { moves = m }
                 }
             }
         }
-        .background(Color.white)
+        .background(Palette.page)
     }
 }
 

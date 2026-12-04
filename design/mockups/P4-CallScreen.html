@@ -1,0 +1,204 @@
+<title>iBridge Outgoing Call Screen</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one column of decisions; each option is a row of phone frames, notes outside the frames. */
+:root{
+  --bg:#F4F5F8; --fg:#0E1A2B; --muted:#4A5566; --line:#DADEE5; --card:#FFFFFF; --accent:#1D5BD8; --pick:#137A4B; --pickBg:#E6F4EC; --ring:#121821; --warn:#7A3E00; --warnBg:#FFF1E0;
+  --doc:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#10151D;--fg:#E8ECF2;--muted:#A3ADBC;--line:#2A3340;--card:#171E28;--accent:#7FA6F5;--pick:#5FCB95;--pickBg:#173326;--ring:#3A4454;--warn:#F5C28E;--warnBg:#3A2A17;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10151D;--fg:#E8ECF2;--muted:#A3ADBC;--line:#2A3340;--card:#171E28;--accent:#7FA6F5;--pick:#5FCB95;--pickBg:#173326;--ring:#3A4454;--warn:#F5C28E;--warnBg:#3A2A17;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--doc);font-size:15px;line-height:1.5}
+.wrap{max-width:1240px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:60px}
+h1{font-size:30px;line-height:1.2;margin:0;text-wrap:balance}
+h2{font-size:22px;margin:0;text-wrap:balance}
+h3{font-size:17px;margin:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+p{margin:0;max-width:68ch}
+.lead,.notes{display:flex;flex-direction:column;gap:8px}
+.lead p,.notes{color:var(--muted)}
+.notes{font-size:14px;max-width:60ch}
+.notes b{color:var(--fg);font-weight:600}
+.why{background:var(--warnBg);color:var(--warn);border-radius:12px;padding:12px 16px;font-size:14px;max-width:80ch}
+section{display:flex;flex-direction:column;gap:22px}
+.opts{display:flex;flex-wrap:wrap;gap:44px 36px;align-items:flex-start}
+.opt{display:flex;flex-direction:column;gap:14px;min-width:0;width:264px;max-width:100%}.opt.w2{width:544px}.opt.w3{width:824px}.opt.w4{width:1104px}
+@media (max-width:620px){.opt,.opt.w2,.opt.w3,.opt.w4{width:100%}.frames{justify-content:center}}
+.tag{font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--pickBg);color:var(--pick)}
+.frames{display:flex;gap:22px 30px;flex-wrap:wrap;padding:7px}
+.fig{display:flex;flex-direction:column;gap:20px;width:250px}
+.cap{font-size:12px;line-height:16px;min-height:32px;color:var(--muted);text-align:center}
+.frame{width:250px;height:541px;border-radius:34px;overflow:hidden;box-shadow:0 0 0 7px var(--ring),0 10px 30px rgba(10,20,40,.18);position:relative}
+ul{margin:0;padding-inline-start:20px;color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:6px;max-width:80ch}
+a{color:var(--accent);overflow-wrap:anywhere}
+
+/* iPhone screens: fixed product tokens, drawn at 390x844 and scaled */
+.s{width:390px;height:844px;transform:scale(.641);transform-origin:top left;box-sizing:border-box;position:absolute;inset:0 auto auto 0;background:#fff;color:#0E1A2B;font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;overflow:hidden;line-height:1.25;text-align:start}
+.s[dir=rtl]{font-family:"Vazirmatn",system-ui,sans-serif}
+.s *{box-sizing:border-box}
+.sb{position:absolute;z-index:5;inset:0 0 auto;height:54px;display:flex;justify-content:space-between;align-items:center;padding:8px 30px 0;font-size:17px;font-weight:600;direction:ltr}.sb::before{content:"";position:absolute;left:50%;top:12px;width:122px;height:36px;margin-left:-61px;border-radius:18px;background:#000}.sb.w{color:#fff}.sb svg{height:13px}
+.hm{position:absolute;z-index:5;bottom:8px;left:50%;width:140px;height:5px;margin-left:-70px;border-radius:3px;background:#0E1A2B}.hm.w{background:#fff}
+/* call screen, phone look */
+.ck{position:absolute;inset:0;color:#fff;display:flex;flex-direction:column;align-items:center}
+.ck .bgp{position:absolute;inset:-60px;filter:blur(34px) saturate(1.15) brightness(.5)}
+.ck .bgp svg{width:100%;height:100%;display:block}
+.ck .tint{position:absolute;inset:0}
+.ck .nm,.ck .st{position:relative}
+.ck .nm{font-size:34px;font-weight:500;margin-top:150px;text-align:center;padding:0 24px;line-height:40px}
+.ck .st{font-size:17px;opacity:.78;margin-top:6px;font-variant-numeric:tabular-nums}
+.ck .grid{position:absolute;bottom:200px;left:0;right:0;display:grid;grid-template-columns:repeat(3,78px);justify-content:center;gap:0 34px}
+.ck .end{position:absolute;bottom:86px;left:0;right:0;display:flex;justify-content:center;align-items:center}
+.rb{display:flex;flex-direction:column;align-items:center;gap:7px;font-size:13px}
+.rb i{width:78px;height:78px;border-radius:39px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.rb i.on{background:#fff;color:#1C232D}
+.rb i.red{background:#FF3B30}
+.rb i.off{opacity:.38}
+.min{position:absolute;top:60px;inset-inline-start:16px;width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.18);color:#fff;z-index:3}
+.min.l{background:#fff;color:#0E1A2B;box-shadow:0 1px 10px rgba(0,0,0,.12)}
+.dpad{position:absolute;bottom:200px;left:0;right:0;display:grid;grid-template-columns:repeat(3,78px);justify-content:center;gap:16px 26px;direction:ltr}
+.dpad span{width:78px;height:78px;border-radius:39px;background:rgba(255,255,255,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:34px;line-height:36px}
+.dpad small{font-size:10px;font-weight:600;letter-spacing:2px;height:12px;line-height:12px}
+.hide{position:absolute;inset-inline-end:46px;font-size:17px}
+/* poster call */
+.pc .top{height:420px;position:relative;overflow:hidden}
+.pc .top svg{width:100%;height:100%;display:block}
+.pc .fade{position:absolute;inset:auto -2px -3px;height:190px;background:linear-gradient(rgba(255,255,255,0),rgba(255,255,255,.75) 60%,#fff 92%)}
+.pc .nm{font-size:34px;font-weight:700;text-align:center;margin-top:-26px;position:relative}
+.pc .st{font-size:17px;color:#6B7380;text-align:center;margin-top:4px;font-variant-numeric:tabular-nums}
+.pc .row{display:flex;gap:10px;padding:34px 16px 0}
+.act{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:13px;flex:1;color:#0E1A2B}
+.act i{width:100%;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:#F1F5FE;color:#1D5BD8}
+.act i.on{background:#1D5BD8;color:#fff}
+.pc .endc{position:absolute;left:16px;right:16px;bottom:70px;height:58px;border-radius:29px;background:#C4001A;color:#fff;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px}
+/* quiet call */
+.qc{position:absolute;inset:0;background:#fff;display:flex;flex-direction:column;align-items:center}
+.qc .nm{font-size:30px;font-weight:700;margin-top:18px;text-align:center;padding:0 24px}
+.qc .st{font-size:17px;color:#6B7380;margin-top:4px;font-variant-numeric:tabular-nums}
+.qc .aud{position:absolute;top:60px;inset-inline-end:16px;height:44px;padding:0 14px;border-radius:22px;background:#F1F5FE;color:#1D5BD8;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600}
+.qc .dock{position:absolute;bottom:86px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:30px}
+.qc .dock i{width:68px;height:68px;border-radius:34px;background:#EEF0F3;color:#0E1A2B;display:flex;align-items:center;justify-content:center}
+.qc .dock i.on{background:#0E1A2B;color:#fff}
+.qc .dock i.red{width:84px;height:84px;border-radius:42px;background:#C4001A;color:#fff}
+/* tabs, header, strip */
+.hd{padding:66px 16px 8px;display:flex;flex-direction:column;gap:10px}
+.hd .pl{display:flex;justify-content:flex-end}
+.pill{height:32px;padding:0 12px 0 10px;border-radius:16px;background:#E6F4EC;color:#0F5E3A;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+.t{font-size:34px;font-weight:700;line-height:40px}
+.sf{height:36px;border-radius:10px;background:#EEF0F3;color:#6B7380;font-size:17px;display:flex;align-items:center;gap:6px;padding:0 8px}
+.cs{margin:2px 16px 8px;height:44px;border-radius:22px;background:#137A4B;color:#fff;display:flex;align-items:center;gap:10px;padding:0 16px;font-size:16px;font-weight:600}
+.cs span{margin-inline-start:auto;font-variant-numeric:tabular-nums}
+.row2{display:flex;gap:12px;padding:10px 16px 0;align-items:flex-start}
+.row2 .x{flex:1;min-width:0;padding-bottom:10px;border-bottom:1px solid #E3E6EB}
+.row2 .l1{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.row2 .l1 b{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row2 .l1 span{font-size:15px;color:#6B7380;flex:none}
+.row2 .l2{margin-top:2px;font-size:15px;color:#5B6472;line-height:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.av{border-radius:50%;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600}
+.av svg{width:100%;height:100%;display:block}
+.tabs{position:absolute;left:16px;right:16px;bottom:24px;height:62px;border-radius:31px;display:flex;justify-content:space-around;align-items:center;font-size:10px;font-weight:500;color:#26303D;z-index:4;background:rgba(249,250,251,.96);box-shadow:0 2px 14px rgba(0,0,0,.1)}
+.tabs span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:68px;height:54px;border-radius:27px}.tabs .on{color:#1D5BD8;background:#E9EBEF}
+.tabs svg{width:24px;height:24px}
+/* half sheet */
+.dim{position:absolute;inset:0;background:rgba(14,26,43,.38);z-index:6}
+.sheet{z-index:7;position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:34px 34px 0 0;padding:12px 16px 44px;box-shadow:0 -8px 40px rgba(0,0,0,.2);display:flex;flex-direction:column;gap:16px}
+.grab{width:36px;height:5px;border-radius:3px;background:#C9CED6;margin:0 auto}
+.k{width:78px;height:78px;border-radius:39px;background:#EEF0F3;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.k b{font-size:34px;font-weight:400;line-height:38px}.k s{text-decoration:none;font-size:10px;font-weight:600;letter-spacing:2px;height:12px}
+</style>
+<div class="wrap" id="root"></div>
+<script>
+let gid=0;
+const P={
+ sara:{bg:["#F2A65A","#8C3B5E"],sk:"#E7B592",hair:"#2A1B18",cl:"#F3EBDD",st:"long"},
+ reza:{bg:["#4E8D8A","#163B4A"],sk:"#C98F68",hair:"#1C1715",cl:"#20303C",st:"short",beard:1},
+ mom:{bg:["#E9C9A8","#A8674B"],sk:"#E8BD9C",hair:"#6B5348",cl:"#7B2F3D",st:"bob",gl:1},
+ neda:{bg:["#F4F7FA","#BFD6E6"],sk:"#D9A37C",hair:"#3A2418",cl:"#EDE3D2",st:"curly"},
+ ali:{bg:["#8FA45B","#33472A"],sk:"#B97C54",hair:"#120E0C",cl:"#D8D2C4",st:"short"},
+ behnaz:{bg:["#7C8FD0","#2B2F63"],sk:"#E3B08D",hair:"#4B2A1B",cl:"#1E2545",st:"long"},
+};
+function pic(k){const p=P[k],g="g"+(++gid);
+ const hairBack={long:`<path d="M72 190c-8-100 40-140 78-140s88 36 80 142l6 130H62z" fill="${p.hair}"/>`,bob:`<path d="M80 250c-20-130 20-196 70-196s92 62 70 196z" fill="${p.hair}"/>`,curly:`<g fill="${p.hair}"><circle cx="105" cy="120" r="46"/><circle cx="195" cy="120" r="46"/><circle cx="150" cy="92" r="52"/><circle cx="86" cy="176" r="40"/><circle cx="214" cy="176" r="40"/><circle cx="92" cy="232" r="34"/><circle cx="208" cy="232" r="34"/></g>`,short:""}[p.st];
+ const hairTop={long:`<path d="M92 168c-4-64 26-92 60-92 40 0 62 34 56 92-12-34-34-52-62-56-18 22-34 38-54 56z" fill="${p.hair}"/>`,bob:`<path d="M92 172c-2-66 24-94 58-94s60 28 58 94c-8-36-26-58-40-62-20 20-52 30-76 62z" fill="${p.hair}"/>`,curly:`<path d="M96 156c0-48 24-72 54-72s56 24 54 72c-20-22-36-30-54-30s-36 10-54 30z" fill="${p.hair}"/>`,short:`<path d="M90 168c-8-76 24-104 62-104 42 0 66 34 58 104-6-24-14-40-24-48-26 8-56 6-78-4-8 12-14 30-18 52z" fill="${p.hair}"/>`}[p.st];
+ return `<svg viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p.bg[0]}"/><stop offset="1" stop-color="${p.bg[1]}"/></linearGradient><linearGradient id="${g}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient></defs><rect width="300" height="400" fill="url(#${g})"/>${hairBack}<path d="M30 400c6-84 56-112 120-112s114 28 120 112z" fill="${p.cl}"/><path d="M124 250h52v48c-12 18-40 18-52 0z" fill="${p.sk}"/><path d="M124 262c16 18 36 18 52 0v14c-16 14-36 14-52 0z" opacity=".18"/><path d="M94 168c0-58 24-84 56-84s56 26 56 84c0 66-30 100-56 100s-56-34-56-100z" fill="${p.sk}"/>${p.beard?`<path d="M96 190c6 60 30 84 54 84s48-24 54-84c-8 26-18 34-30 34-12-8-36-8-48 0-12 0-22-8-30-34z" fill="${p.hair}" opacity=".88"/>`:""}<path d="M94 168c0-58 24-84 56-84s56 26 56 84c0 66-30 100-56 100s-56-34-56-100z" fill="url(#${g}s)"/><g fill="#2B1A14"><ellipse cx="127" cy="176" rx="6" ry="5"/><ellipse cx="173" cy="176" rx="6" ry="5"/></g><g stroke="${p.hair}" stroke-width="5" stroke-linecap="round" fill="none"><path d="M115 160c8-6 16-6 24-2"/><path d="M161 158c8-4 16-4 24 2"/></g><path d="M134 226c10 9 22 9 32 0" stroke="#9A4A3C" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M150 180c-4 14-8 20-2 24" stroke="#000" stroke-opacity=".22" stroke-width="4" fill="none" stroke-linecap="round"/>${p.gl?`<g fill="none" stroke="#33302E" stroke-width="4"><rect x="108" y="164" width="36" height="26" rx="11"/><rect x="156" y="164" width="36" height="26" rx="11"/><path d="M144 174h12"/></g>`:""}${hairTop}</svg>`}
+const tint={pur:"#5E6AD2",pink:"#C2569B",teal:"#2E8C83",och:"#B0702A",olv:"#6A7B2E",num:"#8A93A3"};
+
+const I={
+ ph:(s=24)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor"><path d="M6.6 3.5l2.7.1 1.6 4-1.9 1.6c1 2.3 2.7 4 5 5l1.7-1.9 3.9 1.7v2.7c0 1.5-1.3 2.5-2.7 2.3C9.7 18 5.9 14.2 4.3 6.3 4 4.8 5.1 3.5 6.6 3.5z"/></svg>`,
+ end:(s=34)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" style="transform:rotate(135deg)"><path d="M6.6 3.5l2.7.1 1.6 4-1.9 1.6c1 2.3 2.7 4 5 5l1.7-1.9 3.9 1.7v2.7c0 1.5-1.3 2.5-2.7 2.3C9.7 18 5.9 14.2 4.3 6.3 4 4.8 5.1 3.5 6.6 3.5z"/></svg>`,
+ spk:(s=30)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>`,
+ mic:(s=30)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path d="M4 3.5l16 17" stroke-width="2.2"/></svg>`,
+ pad:(s=30)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor">${[5,12,19].map(y=>[5,12,19].map(x=>`<circle cx="${x}" cy="${y}" r="2.1"/>`).join("")).join("")}</svg>`,
+ down:`<svg width="20" height="12" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l8 8 8-8"/></svg>`,
+ link:`<svg width="30" height="12" viewBox="0 0 30 12"><circle cx="5" cy="6" r="4" fill="#137A4B"/><circle cx="25" cy="6" r="4" fill="#137A4B"/><path d="M9 6h12" stroke="#137A4B" stroke-width="2"/></svg>`,
+ msg:`<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4c5 0 9 3.2 9 7.3s-4 7.3-9 7.3c-1 0-2-.1-2.9-.4L4.5 20l1-3.3C3.9 15.3 3 13.4 3 11.3 3 7.2 7 4 12 4z"/></svg>`,
+};
+const SB=w=>`<div class="sb ${w?"w":""}"><span>9:41</span><svg viewBox="0 0 70 13" fill="currentColor"><rect x="0" y="8" width="3" height="5" rx="1"/><rect x="5" y="5.5" width="3" height="7.5" rx="1"/><rect x="10" y="3" width="3" height="10" rx="1"/><rect x="15" y="0" width="3" height="13" rx="1"/><path d="M24 4.5a11 11 0 0 1 16 0l-2 2a8 8 0 0 0-12 0zM28 8.5a6 6 0 0 1 8 0l-4 4z"/><rect x="45" y="1" width="21" height="11" rx="3.5"/></svg></div>`;
+const fig=(inner,cap,o={})=>`<div class="fig"><div class="frame"><div class="s" ${o.fa?'dir="rtl" lang="fa"':""}>${inner}${SB(o.w)}<div class="hm ${o.w?"w":""}"></div></div></div><div class="cap">${cap}</div></div>`;
+const L={en:{audio:"audio",keypad:"keypad",mute:"mute",end:"end",hide:"Hide"},fa:{audio:"صدا",keypad:"شماره‌گیر",mute:"بی‌صدا",end:"پایان",hide:"بستن"}};
+
+// Phone look
+const bgOf=w=>P[w]?`<div class="bgp">${pic(w)}</div><div class="tint" style="background:rgba(10,14,22,.18)"></div>`:`<div class="tint" style="background:linear-gradient(180deg,${tint[w.c]},#1A1F2B 92%)"></div>`;
+const grid=(o={})=>{const t=L[o.fa?"fa":"en"];return `<div class="grid"><div class="rb"><i class="${o.spk?"on":""}">${I.spk()}</i>${t.audio}</div><div class="rb"><i>${I.pad()}</i>${t.keypad}</div><div class="rb"><i class="${o.mute?"on":""}">${I.mic()}</i>${t.mute}</div></div>`};
+const endBtn=(o={})=>`<div class="end"><div class="rb"><i class="red ${o.off?"off":""}">${I.end()}</i>${L[o.fa?"fa":"en"].end}</div>${o.hide?`<span class="hide">${L.en.hide}</span>`:""}</div>`;
+const phone=(w,name,status,o={})=>`<div class="ck">${bgOf(w)}${o.nomin?"":`<div class="min">${I.down}</div>`}<div class="nm" dir="auto">${name}</div><div class="st" dir="auto">${status}</div>${o.pad?dpad():o.nogrid?"":grid(o)}${endBtn(o)}</div>`;
+const dpad=()=>`<div class="dpad">${[["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]].map(k=>`<span>${k[0]}<small>${k[1]}</small></span>`).join("")}</div>`;
+
+// Poster call
+const posterTop=w=>`<div class="top" style="background:${P[w]?"":tint[w.c]}">${P[w]?pic(w).replace("xMidYMid","xMidYMin").replace("0 0 300 400","0 -26 300 400"):`<div style="position:absolute;inset:0 0 60px;display:flex;align-items:center;justify-content:center;font-size:170px;font-weight:700;color:rgba(255,255,255,.42)">${w.i}</div>`}<div class="fade"></div></div>`;
+const poster=(w,name,status,o={})=>`<div class="pc">${posterTop(w)}<div class="min l">${I.down}</div><div class="nm" dir="auto">${name}</div><div class="st">${status}</div><div class="row"><div class="act"><i>${I.spk(24)}</i>Audio</div><div class="act"><i>${I.pad(22)}</i>Keypad</div><div class="act"><i class="${o.mute?"on":""}">${I.mic(24)}</i>Mute</div></div><div class="endc">${I.end(24)}End</div></div>`;
+
+// Quiet call
+const quiet=(w,name,status,o={})=>`<div class="qc"><div class="min l" style="box-shadow:none;background:#F1F5FE;color:#1D5BD8">${I.down}</div><div class="aud">${I.spk(20)}iPhone</div><div style="margin-top:190px">${av(w,128)}</div><div class="nm">${name}</div><div class="st">${status}</div><div class="dock"><i class="${o.mute?"on":""}" aria-label="Mute">${I.mic(28)}</i><i class="red" aria-label="End">${I.end(36)}</i><i aria-label="Keypad">${I.pad(26)}</i></div></div>`;
+
+// Tabs, header, list
+const TI=[["Messages",I.msg],["Calls",I.ph()],["Keypad",I.pad(24)],["Contacts",`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><circle cx="12" cy="9.5" r="3.5" fill="#fff"/><path d="M5.8 18.5c1-3.3 3.4-4.5 6.2-4.5s5.2 1.2 6.2 4.5A10 10 0 0 1 12 20.5a10 10 0 0 1-6.2-2z" fill="#fff"/></svg>`],["Settings",`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>`]];
+const tabs=on=>`<div class="tabs">${TI.map((t,i)=>`<span class="${i==on?"on":""}">${t[1]}${t[0]}</span>`).join("")}</div>`;
+const av=(w,sz)=>P[w]?`<div class="av" style="width:${sz}px;height:${sz}px">${pic(w).replace("0 0 300 400","0 -14 300 400")}</div>`:`<div class="av" style="width:${sz}px;height:${sz}px;background:${tint[w.c]};font-size:${sz*.38}px">${w.i}</div>`;
+const hd=t=>`<div class="hd"><div class="pl"><div class="pill">${I.link}Pixel 8a</div></div><div class="t">${t}</div><div class="sf"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg>Search</div></div>`;
+const EN=[["sara","Sara Ahmadi","14:08","I’m outside the building, the blue door next to the pharmacy"],["mom","Mom","13:41","Did you eat? Call me when you’re free"],["reza","Reza Karimi","11:20","Sent the invoice, the transfer should land tomorrow morning"],[{c:"och",i:"C"},"Courier","Yesterday","Your parcel is out for delivery between 16:00 and 19:00"],["neda","Neda Jafari","Yesterday","Haha yes, see you Thursday"]];
+const rows=n=>EN.slice(0,n).map(x=>`<div class="row2">${av(x[0],48)}<div class="x"><div class="l1"><b>${x[1]}</b><span>${x[2]}</span></div><div class="l2">${x[3]}</div></div></div>`).join("");
+const strip=`<div class="cs">${I.ph(18)}Sara Ahmadi<span>01:12</span></div>`;
+const keypadTab=`${hd("Keypad").replace(/<div class="sf">.*?<\/div>/s,"")}<div style="text-align:center;font-size:36px;font-weight:500;letter-spacing:1px;margin-top:20px">0912 111 0001</div><div style="text-align:center;color:#1D5BD8;font-size:17px;font-weight:600">Sara Ahmadi</div>${tabs(2)}`;
+const sheet=(status,o={})=>`${keypadTab}<div class="dim"></div><div class="sheet"><div class="grab"></div><div style="display:flex;align-items:center;gap:14px">${av("sara",60)}<div><div style="font-size:22px;font-weight:700">Sara Ahmadi</div><div style="font-size:15px;color:#6B7380;font-variant-numeric:tabular-nums">${status}</div></div></div><div style="display:flex;gap:10px"><div class="act"><i>${I.spk(24)}</i>Audio</div><div class="act"><i>${I.pad(22)}</i>Keypad</div><div class="act"><i class="${o.mute?"on":""}">${I.mic(24)}</i>Mute</div></div><div style="height:58px;border-radius:29px;background:#C4001A;color:#fff;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px">${I.end(24)}End</div></div>`;
+
+const sec=(q,lead,opts)=>`<section><div class="lead"><h2>${q}</h2>${lead?`<p>${lead}</p>`:""}</div><div class="opts">${opts.join("")}</div></section>`;
+const opt=(n,rec,frames,notes)=>`<div class="opt w${Math.max(frames.length,1)}"><h3>${n}${rec?'<span class="tag">Recommended</span>':""}</h3>${frames.length?`<div class="frames">${frames.join("")}</div>`:""}<div class="notes">${notes}</div></div>`;
+const DM={c:"pur",i:"DM"};
+
+document.getElementById("root").innerHTML=`
+<div class="lead"><h1>Outgoing call screen</h1><p>Placing a call from iBridge connects, but nothing opens: you only see the green pill or the Dynamic Island. iOS shows its own call screen for incoming calls only. For a call an app places while it is open, the app has to draw the screen itself, and iBridge has none. The approved “System call screen only” works for incoming calls but can’t cover outgoing ones.</p></div>
+<div class="why">Every option below has the same controls: audio (speaker, AirPods, car), keypad, mute and end. They go through CallKit, so the Dynamic Island, the lock screen and Control Center always show the same state. The screen goes dark at your ear, as in a normal call.</div>`
++sec("1. How the call screen looks","Same call in every option: Sara Ahmadi, from the Keypad tab.",[
+ opt("Phone look",1,[
+  fig(phone("sara","Sara Ahmadi","Calling…"),"Calling",{w:1}),
+  fig(phone("sara","Sara Ahmadi","01:12",{mute:1}),"In call, muted",{w:1}),
+  fig(phone("sara","Sara Ahmadi","01:15",{pad:1,hide:1}),"Keypad open",{w:1}),
+  fig(phone(DM,"Dr. Moradi Clinic","Call failed",{nogrid:1,off:1,nomin:1}),"Pixel 8a couldn’t place it; closes after 2 s",{w:1}),
+ ],"<div><b>Good for</b> looking and working like the iPhone’s own call screen, which incoming calls already use. Answering a call and placing one feel the same.</div><div><b>Background</b> the contact’s photo, blurred and darkened; without a photo, the contact’s colour.</div><div><b>Trade-off</b> it doesn’t look like the rest of iBridge.</div>"),
+ opt("Poster call",0,[
+  fig(poster("sara","Sara Ahmadi","Calling…"),"Calling"),
+  fig(poster("sara","Sara Ahmadi","01:12",{mute:1}),"In call, muted"),
+ ],"<div><b>Good for</b> continuity with the contact page you approved (Fading poster); light, iBridge’s blue.</div><div><b>Trade-off</b> incoming calls still show Apple’s dark screen, so the two kinds of call look different.</div>"),
+ opt("Quiet call",0,[
+  fig(quiet("sara","Sara Ahmadi","Calling…"),"Calling"),
+  fig(quiet(DM,"Dr. Moradi Clinic","01:12",{mute:1}),"In call, muted, no photo"),
+ ],"<div><b>Good for</b> the calmest screen: a white page, the photo, and three controls with End in the middle, the only red thing. Audio sits top right and names where the sound goes (iPhone, speaker, AirPods).</div><div><b>Trade-off</b> the most unlike Apple’s screen, and the least visual of the four.</div>"),
+ opt("Half sheet",0,[fig(sheet("Calling…"),"Over the tab you called from")],"<div><b>Good for</b> keeping the number and the tab in view.</div><div><b>Trade-off</b> least like a phone call; small controls near the bottom edge are easy to hit with a cheek.</div>"),
+])
++sec("2. Getting back to the call","Inside iBridge iOS hides its own green pill and Dynamic Island, so iBridge needs its own way back once the screen is put away.",[
+ opt("Green strip",1,[fig(hd("Messages")+strip+rows(5)+tabs(0),"Tap to open the call screen again")],"<div>The arrow at the top left puts the call screen away; a green strip with the name and time sits under the header on every tab until the call ends.</div><div><b>Good for</b> reading a text or a code mid-call.</div><div><b>Also</b> a call you answer from the banner while iBridge is open shows this strip; it doesn’t take over the screen.</div>"),
+ opt("Stays open",0,[fig(phone("sara","Sara Ahmadi","01:12",{nomin:1}),"No arrow: open until the call ends",{w:1})],"<div><b>Good for</b> the simplest screen.</div><div><b>Trade-off</b> you can’t read texts in iBridge during a call; you’d have to leave the app and come back through the Dynamic Island.</div>"),
+])
++sec("Persian","",[opt("Phone look, right to left",0,[fig(phone("mom","مامان","در حال تماس…",{fa:1}),"The arrow moves to the right",{w:1,fa:1})],"<div>The whole screen mirrors, digits in Persian.</div>")])
++`<section><div class="lead"><h2>What I looked at</h2></div><ul>
+<li><a href="https://developer.apple.com/forums/thread/844750">developer.apple.com/forums/thread/844750</a>: Apple says CallKit shows no call screen while the calling app is open, by design.</li>
+<li><a href="https://developer.apple.com/videos/play/wwdc2016/230/">WWDC16 session 230</a>: Apple’s sample app ends an outgoing call from its own screen; tapping the green bar returns to the app.</li>
+<li><a href="https://github.com/signalapp/Signal-iOS">Signal-iOS</a>: its own call screen; mute goes through CallKit (CXSetMutedCallAction); the screen goes dark at the ear (proximity); the system route picker for audio.</li>
+<li><a href="https://github.com/TelegramMessenger/Telegram-iOS">Telegram-iOS</a> and <a href="https://github.com/BelledonneCommunications/linphone-iphone">Linphone</a>: the same CallKit mute; Telegram switches the speaker in code.</li>
+<li><a href="https://de.pinterest.com/pin/1103593083722179422/">pinterest.com/pin/1103593083722179422</a>: a light voice call with three controls, End centred and largest. Basis of Quiet call.</li>
+<li><a href="https://de.pinterest.com/pin/4604649243011992448/">pinterest.com/pin/4604649243011992448</a>: a coloured call screen where End is the only saturated control; its tiny labels are what to avoid.</li>
+<li><a href="https://de.pinterest.com/pin/623678248390278469/">pinterest.com/pin/623678248390278469</a>: the Dynamic Island’s expanded call: name and a few controls in a small panel, the way back to a call outside the app.</li>
+<li><a href="https://de.pinterest.com/pin/770185973820413935/">pinterest.com/pin/770185973820413935</a>: a poster fading into the controls, the same idea as Poster call.</li>
+<li>Pinterest had no clear “call bar” pattern for coming back to a call inside an app; Green strip follows Signal and Telegram instead.</li>
+</ul></section>`;
+</script>

@@ -2,6 +2,7 @@ import AVFoundation
 import CallKit
 import Foundation
 import os
+import UIKit
 
 /// Relayed calls (PROTOCOL.md 8): the iPhone's own call screen through CallKit, the call messages to Android,
 /// and the call's sound as `AUDIO` records. One call at a time. Main actor only.
@@ -25,17 +26,24 @@ final class CallManager: NSObject {
         let uuid: UUID
         let outgoing: Bool
         let addr: String
+        var name: String?       // Android's name for an incoming caller
         var call: String?       // Android's call id; for a dialed call, from its first `call.state`
         var req: String?        // our `call.dial` id
         var answered = false    // incoming: answered on this iPhone
         var stream: UInt8?      // from `call.state`; audio flows once it is known
         var connecting = false  // outgoing: CallKit told it started connecting
         var connected = false
+        var since: Date?        // connected
+        var muted = false
         var seen = true         // Android mentioned it since the link last came up
         var stated = false      // a `call.state` came for it: Android re-sends that state after relinking
     }
     private var relay: Relay? {
-        didSet { if store.inCall != (relay != nil) { store.inCall = relay != nil } }
+        didSet {
+            if store.inCall != (relay != nil) { store.inCall = relay != nil }
+            publish()
+            updateProximity()
+        }
     }
     private var txSeq: UInt16 = 0
     /// Bumped whenever the relay changes or the link goes up or down: stale timers check it and do nothing.
@@ -52,6 +60,9 @@ final class CallManager: NSObject {
         provider = CXProvider(configuration: config)
         super.init()
         provider.setDelegate(self, queue: nil) // main queue
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateProximity() }
+        }
         audio.onFrame = { [weak self] opus, at in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.sendFrame(opus, at: at) } }
         }
@@ -62,8 +73,9 @@ final class CallManager: NSObject {
 
     // MARK: placing a call
 
-    /// Keypad and call-back: places a call through Android. CallKit shows its own screen.
+    /// Keypad, call-back and contact page: places a call through Android. iBridge shows the call screen: iOS opens its own only for incoming calls.
     func dial(_ addr: String, sim: Int? = nil) {
+        if store.activeCall != nil, relay != nil { store.callShown = true } // one call at a time: the one there is
         guard relay == nil, store.canCall else { return }
         let uuid = UUID()
         relay = Relay(uuid: uuid, outgoing: true, addr: addr, req: UUID().uuidString)
@@ -76,13 +88,65 @@ final class CallManager: NSObject {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self?.log.error("start call refused: \(String(describing: error), privacy: .public)")
-                    if self?.relay?.uuid == uuid { self?.finish() }
+                    if self?.relay?.uuid == uuid { self?.finish(failed: true) }
                 }
             }
         }
     }
 
     private var dialSim: Int?
+
+    // MARK: the call screen
+
+    // Through CallKit, so the Dynamic Island, the lock screen and the call screen show the same state.
+
+    func hangUp() {
+        request { CXEndCallAction(call: $0) } refused: { [weak self] uuid in
+            // CallKit doesn't know the call (any more): it still has to end.
+            guard let self, let r = self.relay, r.uuid == uuid else { return }
+            if let id = r.call { _ = self.send?(["t": "call.hangup", "call": id]) }
+            self.provider.reportCall(with: uuid, endedAt: nil, reason: .remoteEnded)
+            self.finish()
+        }
+    }
+
+    func setMuted(_ on: Bool) { request { CXSetMutedCallAction(call: $0, muted: on) } }
+
+    func sendTone(_ digit: String) { request { CXPlayDTMFCallAction(call: $0, digits: digit, type: .singleTone) } }
+
+    private func request(_ action: (UUID) -> CXAction, refused: @escaping @MainActor (UUID) -> Void = { _ in }) {
+        guard let uuid = relay?.uuid else { return }
+        controller.request(CXTransaction(action: action(uuid))) { [weak self] error in
+            guard let error else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.log.error("call action refused: \(String(describing: error), privacy: .public)")
+                    refused(uuid)
+                }
+            }
+        }
+    }
+
+    /// Tells the call screen. An incoming call appears there once answered: until then CallKit's own screen rings.
+    private func publish() {
+        guard let r = relay, r.outgoing || r.answered else {
+            // A failed one stays until its moment is over.
+            if let c = store.activeCall, c.phase != .failed { store.activeCall = nil }
+            return
+        }
+        let phase: ActiveCall.Phase = r.connected ? .active : .calling
+        let c = ActiveCall(id: r.uuid, addr: r.addr, name: r.name, outgoing: r.outgoing, phase: phase, since: r.since, muted: r.muted)
+        // A call placed here opens its screen; an answered one shows the strip.
+        if store.activeCall?.id != c.id { store.callShown = c.outgoing }
+        if store.activeCall != c { store.activeCall = c }
+    }
+
+    /// The screen goes dark at the ear, only during a call and while the sound comes from the earpiece.
+    private func updateProximity() {
+        let on = (relay.map { $0.outgoing || $0.answered } ?? false)
+            && AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInReceiver }
+        if UIDevice.current.isProximityMonitoringEnabled != on { UIDevice.current.isProximityMonitoringEnabled = on }
+    }
 
     // MARK: messages from Android
 
@@ -93,7 +157,7 @@ final class CallManager: NSObject {
         case "call.state": state(m); return true
         case "call.end": end(m); return false // the store still clears a phase-1 alert and its ringing state
         case "audio.tune": // debug (PROTOCOL.md 6)
-            audio.tune(start: m["jitterStart"] as? Int, spare: m["jitterSpare"] as? Int, ioMs: m["ioMs"] as? Int)
+            audio.tune(start: m["jitterStart"] as? Int, spare: m["jitterSpare"] as? Int, ioMs: m["ioMs"] as? Int, vp: m["vp"] as? Int)
             return true
         default: return false
         }
@@ -106,7 +170,7 @@ final class CallManager: NSObject {
         // the same alert, silent, instead of CallKit's ring (contract stage 2, feature 18).
         guard store.callsReady, relay == nil, !store.quiet else { return false }
         let uuid = UUID()
-        relay = Relay(uuid: uuid, outgoing: false, addr: addr, call: id)
+        relay = Relay(uuid: uuid, outgoing: false, addr: addr, name: m.str("name"), call: id)
         epoch += 1
         configureSession()
         let name = m.str("name") ?? store.contactName(for: addr)
@@ -155,6 +219,7 @@ final class CallManager: NSObject {
         }
         if state == "active", !r.connected {
             r.connected = true
+            r.since = Date()
             if r.outgoing { provider.reportOutgoingCall(with: r.uuid, connectedAt: nil) }
         }
         relay = r
@@ -175,7 +240,7 @@ final class CallManager: NSObject {
         }
         log.notice("call.end \(how, privacy: .public)")
         provider.reportCall(with: r.uuid, endedAt: nil, reason: reason)
-        finish()
+        finish(failed: reason == .failed && !r.connected)
     }
 
     // MARK: audio
@@ -228,7 +293,7 @@ final class CallManager: NSObject {
             guard let self, self.epoch == e, let r = self.relay, !r.seen else { return }
             self.log.notice("link still down: ending the call")
             self.provider.reportCall(with: r.uuid, endedAt: nil, reason: .failed)
-            self.finish()
+            self.finish(failed: !r.connected)
         }
     }
 
@@ -244,7 +309,7 @@ final class CallManager: NSObject {
             guard let self, self.epoch == e, let r = self.relay, !r.seen, r.stated || !(r.answered || r.outgoing) else { return }
             self.log.notice("Android didn't mention the call after relinking: it is over")
             self.provider.reportCall(with: r.uuid, endedAt: nil, reason: r.connected ? .remoteEnded : .failed)
-            self.finish()
+            self.finish(failed: !r.connected)
         }
     }
 
@@ -262,8 +327,19 @@ final class CallManager: NSObject {
         return u
     }
 
-    private func finish() {
+    /// `failed`: a call placed here never got through; the call screen says so for a moment.
+    private func finish(failed: Bool = false) {
+        let last = relay?.outgoing == true ? store.activeCall : nil
         relay = nil
+        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none) // the next call starts on the earpiece
+        audio.muted = false // the next call starts unmuted, as CallKit shows it
+        if failed, var c = last {
+            c.phase = .failed
+            store.activeCall = c
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                if let self, self.store.activeCall == c { self.store.activeCall = nil }
+            }
+        }
         dialSim = nil
         epoch += 1
         audio.stop()
@@ -284,7 +360,7 @@ extension CallManager: CXProviderDelegate {
             guard var r = relay, r.uuid == action.callUUID, let req = r.req else { action.fail(); return }
             var m: [String: Any] = ["t": "call.dial", "req": req, "to": r.addr]
             if let sim = dialSim { m["sim"] = sim }
-            guard send?(m) == true else { action.fail(); finish(); return }
+            guard send?(m) == true else { action.fail(); finish(failed: true); return }
             action.fulfill()
             r.seen = true
             relay = r
@@ -297,7 +373,7 @@ extension CallManager: CXProviderDelegate {
                 guard let self, let r = self.relay, r.uuid == uuid, !r.stated else { return }
                 self.log.notice("no call.state for call.dial in 15 s")
                 self.provider.reportCall(with: r.uuid, endedAt: nil, reason: .failed)
-                self.finish()
+                self.finish(failed: true)
             }
         }
     }
@@ -340,7 +416,9 @@ extension CallManager: CXProviderDelegate {
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         MainActor.assumeIsolated {
+            guard relay?.uuid == action.callUUID else { action.fulfill(); return } // the last call's: not this one's
             audio.muted = action.isMuted
+            relay?.muted = action.isMuted
             action.fulfill()
         }
     }

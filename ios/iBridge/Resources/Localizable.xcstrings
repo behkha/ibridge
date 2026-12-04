@@ -1660,6 +1660,276 @@
           }
         }
       }
+    },
+    "Calling…": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال تماس…"
+          }
+        }
+      }
+    },
+    "Call failed": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس برقرار نشد"
+          }
+        }
+      }
+    },
+    "Hide call": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بستن صفحهٔ تماس"
+          }
+        }
+      }
+    },
+    "Hide": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بستن"
+          }
+        }
+      }
+    },
+    "audio": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدا"
+          }
+        }
+      }
+    },
+    "keypad": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شماره‌گیر"
+          }
+        }
+      }
+    },
+    "mute": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بی‌صدا"
+          }
+        }
+      }
+    },
+    "end": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پایان"
+          }
+        }
+      }
+    },
+    "Opens the call screen": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صفحهٔ تماس را باز می‌کند"
+          }
+        }
+      }
+    },
+    "This is %@. Unlink %@ first.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این «%1$@» است. اول اتصال «%2$@» را قطع کنید."
+          }
+        }
+      }
+    },
+    "%@ isn’t connected.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» متصل نیست."
+          }
+        }
+      }
+    },
+    "Your Android phone isn’t connected.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گوشی اندروید شما متصل نیست."
+          }
+        }
+      }
+    },
+    "Android phone": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گوشی اندروید"
+          }
+        }
+      }
+    },
+    "Can’t find %@. Keep its pairing code open and nearby.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» پیدا نشد. کد جفت کردن را باز و گوشی را نزدیک نگه دارید."
+          }
+        }
+      }
+    },
+    "That isn’t %@. Try again.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این «%@» نیست. دوباره امتحان کنید."
+          }
+        }
+      }
+    },
+    "%@ was removed in Settings. Pair again.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» از تنظیمات حذف شد. دوباره جفت کنید."
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتصال"
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دوباره امتحان کنید"
+          }
+        }
+      }
+    },
+    "This iPhone stops getting texts and calls until you pair again. %@ hears of it when it’s back in reach.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این آیفون تا جفت کردن دوباره پیام و تماسی نمی‌گیرد. «%@» وقتی در دسترس باشد باخبر می‌شود."
+          }
+        }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "روشن"
+          }
+        }
+      }
+    },
+    "Dark": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تیره"
+          }
+        }
+      }
+    },
+    "System": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سیستم"
+          }
+        }
+      }
+    },
+    "Appearance": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ظاهر"
+          }
+        }
+      }
+    },
+    "Texts up to date": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیامک‌ها به‌روز است"
+          }
+        }
+      }
+    },
+    "Calls up to date": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس‌ها به‌روز است"
+          }
+        }
+      }
+    },
+    "Contacts up to date": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مخاطبین به‌روز است"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بستن"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

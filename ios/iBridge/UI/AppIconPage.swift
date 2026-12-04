@@ -132,7 +132,7 @@ private struct Card<Content: View>: View {
     var body: some View {
         HStack(spacing: 0) { content }
             .padding(.horizontal, 6).padding(.vertical, 12)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 14))
             .padding(.horizontal, 16).padding(.bottom, 14)
     }
 }

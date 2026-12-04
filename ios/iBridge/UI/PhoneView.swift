@@ -45,7 +45,7 @@ struct PhoneView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                            .background(Palette.card, in: RoundedRectangle(cornerRadius: 14))
                             .padding(.horizontal, 16).padding(.top, 14)
                         }
                     } else {
@@ -95,13 +95,13 @@ struct PhoneView: View {
 }
 
 /// The Android phone, seen from the iPhone: green while linked, grey with what it last knew while out of reach.
-private struct PhoneCard: View {
+struct PhoneCard: View {
     @Environment(Store.self) private var store
     @Environment(\.central) private var central
 
     var body: some View {
         let linked = store.link == .linked
-        let ink = linked ? Palette.linkedCardInk : Palette.ink
+        let ink = linked ? Palette.phoneInk : Palette.ink
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -134,7 +134,7 @@ private struct PhoneCard: View {
                     .font(.app(15))
                     ProgressFill(value: Double(run.done) / Double(max(run.done + run.left, 1)), color: linked ? Palette.linked : Palette.secondary, round: 3)
                         .frame(height: 6)
-                        .background(linked ? Color(hex: 0xC5E4D2) : Palette.awayFill)
+                        .background(linked ? Palette.linkedTrack : Palette.awayFill)
                         .clipShape(Capsule())
                 }
                 .accessibilityElement(children: .combine)
@@ -249,19 +249,19 @@ private struct Stat: View {
             Text(value).font(.app(17, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
             HStack(spacing: 6) {
                 Text(label).font(.app(13)).lineLimit(1).minimumScaleFactor(0.8)
-                if let bars { Bars(level: bars, color: Palette.linkedCardInk, height: 10) }
+                if let bars { Bars(level: bars, color: Palette.phoneInk, height: 10) }
             }
             if let meter {
                 ProgressFill(value: min(max(meter, 0), 1), color: Palette.linked, round: 2)
                     .frame(height: 4)
-                    .background(Palette.linkedCardInk.opacity(0.16))
+                    .background(Palette.phoneInk.opacity(0.16))
                     .clipShape(Capsule())
                     .padding(.top, 3)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
+        .background(Palette.stat, in: RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .combine)
     }
 }
@@ -355,7 +355,7 @@ struct ActivityPage: View {
         ScrollView {
             ActivityList(items: store.activity(), open: open)
         }
-        .background(Color.white)
+        .background(Palette.page)
         .navigationTitle("Activity")
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.visible, for: .navigationBar)
@@ -374,7 +374,7 @@ struct ActivityPage: View {
     }
 }
 
-/// Behind the gear: the lock, the two switches about the Android phone, pairing.
+/// Behind the gear: the theme, the app icon, the lock, the two switches about the Android phone, pairing.
 struct SettingsPage: View {
     @Environment(Store.self) private var store
     @Environment(AppLock.self) private var lock
@@ -385,6 +385,7 @@ struct SettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                Group14 { AppearancePicker() } // M8-MotionTheme: Light, Dark, System
                 Group14 {
                     if UIApplication.shared.supportsAlternateIcons || store.isDemo {
                         NavigationLink(value: Route.appIcon) {
@@ -520,7 +521,7 @@ private struct SettingsRow: View {
 
 private struct Chevron: View {
     var body: some View {
-        Image(systemName: "chevron.forward").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(hex: 0xC4C8CF))
+        Image(systemName: "chevron.forward").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.chevron)
     }
 }
 
@@ -534,7 +535,7 @@ private struct Group14<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 14))
             .padding(.horizontal, 16).padding(.top, 14)
     }
 }

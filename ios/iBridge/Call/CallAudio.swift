@@ -45,6 +45,8 @@ final class CallAudio: @unchecked Sendable {
     private var encoderIn = 0
     private var encoderOut = 0
     private let micWait = Lag()
+    /// Debug `audio.tune` `vp` (latency tests): 1 voice processing on, 2 bypassed, 0 off (no echo cancelling). Main thread.
+    private var voiceProcessing = 1
     // Receive queue only.
     private var decoder: AVAudioConverter?
 
@@ -69,7 +71,9 @@ final class CallAudio: @unchecked Sendable {
         guard !shared.withLock({ $0.running }) else { return }
         do {
             let input = engine.inputNode
-            try input.setVoiceProcessingEnabled(true)
+            try input.setVoiceProcessingEnabled(voiceProcessing != 0)
+            // Only when asked for: an ordinary call's start touches nothing beyond switching voice processing on.
+            if voiceProcessing == 2 { input.isVoiceProcessingBypassed = true }
             let inFormat = input.outputFormat(forBus: 0)
             guard inFormat.sampleRate > 0, inFormat.channelCount > 0, inFormat.commonFormat == .pcmFormatFloat32,
                   let mono = AVAudioFormat(standardFormatWithSampleRate: inFormat.sampleRate, channels: 1),
@@ -99,8 +103,14 @@ final class CallAudio: @unchecked Sendable {
 
             // Real-time thread, both: no `self`, only the preallocated ring and jitter buffer.
             let channels = Int(inFormat.channelCount), interleaved = inFormat.isInterleaved
-            let sink = AVAudioSinkNode { _, frames, list in
-                ring.write(list, frames: Int(frames), channels: channels, interleaved: interleaved)
+            var timebase = mach_timebase_info_data_t()
+            mach_timebase_info(&timebase)
+            let numer = UInt64(timebase.numer), denom = UInt64(max(timebase.denom, 1))
+            let sink = AVAudioSinkNode { stamp, frames, list in
+                // How old the buffer's first sample is when iOS hands it over (its capture time against now), in ns.
+                let now = mach_absolute_time(), then = stamp.pointee.mHostTime
+                let age = stamp.pointee.mFlags.contains(.hostTimeValid) && now > then ? (now - then) * numer / denom : 0
+                ring.write(list, frames: Int(frames), channels: channels, interleaved: interleaved, age: age)
                 return noErr
             }
             let jitter = self.jitter
@@ -122,7 +132,8 @@ final class CallAudio: @unchecked Sendable {
             startPump()
             startLog()
             let session = AVAudioSession.sharedInstance()
-            log.notice("audio started: mic \(Int(inFormat.sampleRate), privacy: .public) Hz × \(channels, privacy: .public), Opus 16 kHz 20 ms; session \(Int(session.sampleRate), privacy: .public) Hz, I/O \(Self.ms(session.ioBufferDuration), privacy: .public) ms, input \(Self.ms(session.inputLatency), privacy: .public) ms, output \(Self.ms(session.outputLatency), privacy: .public) ms, presentation in \(Self.ms(input.presentationLatency), privacy: .public) out \(Self.ms(self.engine.outputNode.presentationLatency), privacy: .public) ms")
+            // The node's own and its audio unit's latency are not logged: both read 0.0 ms, voice processing or not.
+            log.notice("audio started: mic \(Int(inFormat.sampleRate), privacy: .public) Hz × \(channels, privacy: .public), Opus 16 kHz 20 ms; session \(Int(session.sampleRate), privacy: .public) Hz, I/O \(Self.ms(session.ioBufferDuration), privacy: .public) ms, input \(Self.ms(session.inputLatency), privacy: .public) ms, output \(Self.ms(session.outputLatency), privacy: .public) ms, presentation in \(Self.ms(input.presentationLatency), privacy: .public) out \(Self.ms(self.engine.outputNode.presentationLatency), privacy: .public) ms, voice processing \(self.voiceProcessing, privacy: .public)")
         } catch {
             log.error("audio start failed: \(String(describing: error), privacy: .public)")
             teardown()
@@ -141,8 +152,17 @@ final class CallAudio: @unchecked Sendable {
         jitter.reset()
     }
 
-    /// Debug `audio.tune` (PROTOCOL.md 6): the jitter buffer's start depth and spare frames, the audio I/O buffer.
-    func tune(start: Int?, spare: Int?, ioMs: Int?) {
+    /// Debug `audio.tune` (PROTOCOL.md 6): the jitter buffer's start depth and spare frames, the audio I/O buffer, and
+    /// the microphone's voice processing (1 on, 2 bypassed, 0 off: the engine starts again, as on a route change).
+    func tune(start: Int?, spare: Int?, ioMs: Int?, vp: Int? = nil) {
+        if let vp, (0...2).contains(vp), vp != voiceProcessing {
+            let restart = (vp == 0) != (voiceProcessing == 0)
+            voiceProcessing = vp
+            if shared.withLock({ $0.running }) {
+                if restart { self.stop(); self.start() } else { engine.inputNode.isVoiceProcessingBypassed = vp == 2 }
+            }
+            log.notice("tune: voice processing \(vp, privacy: .public) (1 on, 2 bypassed, 0 off)")
+        }
         jitter.tune(start: start, spare: spare)
         if let ioMs {
             try? AVAudioSession.sharedInstance().setPreferredIOBufferDuration(Double(min(max(ioMs, 2), 40)) / 1000)
@@ -273,14 +293,14 @@ final class CallAudio: @unchecked Sendable {
             guard let self else { return }
             let s = self.jitter.takeStats()
             let mic = self.shared.withLock { s -> Int in defer { s.micFrames = 0 }; return s.micFrames }
-            let (encoderHeld, micWait) = self.tx.sync { (self.encoderIn - self.encoderOut, self.micWait.take()) }
+            let (encoderHeld, micWait, age) = self.tx.sync { (self.encoderIn - self.encoderOut, self.micWait.take(), self.mic?.takeAge() ?? "-") }
             let gap = self.arrivalGap / 1_000_000
             self.arrivalGap = 0
             let short = self.shortDecodes
             self.shortDecodes = 0
-            // Lags are avg/max ms: mic = waiting in the microphone ring, send = encoded until written to the radio,
+            // Lags are avg/max ms: capture = the microphone buffer's first sample when iOS handed it over, mic = waiting in the microphone ring, send = encoded until written to the radio,
             // decode = received until in the jitter buffer; depth = frames left after each take (min/avg/max).
-            self.log.notice("audio: in \(s.framesIn, privacy: .public) out \(s.framesOut, privacy: .public) depth \(s.depth, privacy: .public) concealed \(s.concealed, privacy: .public) late \(s.late, privacy: .public) dropped \(s.dropped, privacy: .public) trimmed \(s.trimmed, privacy: .public) mic \(mic, privacy: .public) | gap \(gap, privacy: .public) ms, lag mic \(micWait, privacy: .public) send \(self.sendLag.take(), privacy: .public) decode \(self.decodeLag.take(), privacy: .public), encoder holds \(encoderHeld, privacy: .public), short decodes \(short, privacy: .public)")
+            self.log.notice("audio: in \(s.framesIn, privacy: .public) out \(s.framesOut, privacy: .public) depth \(s.depth, privacy: .public) concealed \(s.concealed, privacy: .public) late \(s.late, privacy: .public) dropped \(s.dropped, privacy: .public) trimmed \(s.trimmed, privacy: .public) mic \(mic, privacy: .public) | gap \(gap, privacy: .public) ms, lag capture \(age, privacy: .public) mic \(micWait, privacy: .public) send \(self.sendLag.take(), privacy: .public) decode \(self.decodeLag.take(), privacy: .public), encoder holds \(encoderHeld, privacy: .public), short decodes \(short, privacy: .public)")
         }
         t.resume()
         timer = t
@@ -294,7 +314,7 @@ final class CallAudio: @unchecked Sendable {
 final class MicRing: @unchecked Sendable {
     let capacity: Int
     private let buf: UnsafeMutablePointer<Float>
-    private struct Counters { var head = 0; var count = 0; var dropped = 0 }
+    private struct Counters { var head = 0; var count = 0; var dropped = 0; var ageSum: UInt64 = 0; var ageMax: UInt64 = 0; var ageN = 0 }
     private let counters = OSAllocatedUnfairLock(initialState: Counters())
 
     init(capacity: Int) {
@@ -306,7 +326,8 @@ final class MicRing: @unchecked Sendable {
     deinit { buf.deallocate() }
 
     /// Real-time thread: channel 0 of the first buffer (every channel when interleaved). A full ring drops the newest.
-    func write(_ list: UnsafePointer<AudioBufferList>, frames: Int, channels: Int, interleaved: Bool) {
+    /// `age`: how old the buffer's first sample is (ns), 0 when unknown.
+    func write(_ list: UnsafePointer<AudioBufferList>, frames: Int, channels: Int, interleaved: Bool, age: UInt64 = 0) {
         guard frames > 0, let p = list.pointee.mBuffers.mData?.assumingMemoryBound(to: Float.self) else { return }
         let step = interleaved && channels > 1 ? channels : 1
         let (head, count) = counters.withLock { ($0.head, $0.count) }
@@ -317,7 +338,19 @@ final class MicRing: @unchecked Sendable {
             w += 1
             if w == capacity { w = 0 }
         }
-        counters.withLock { $0.count += n; $0.dropped += frames - n }
+        counters.withLock { c in
+            c.count += n; c.dropped += frames - n
+            if age > 0 { c.ageSum += age; c.ageN += 1; c.ageMax = max(c.ageMax, age) }
+        }
+    }
+
+    /// The buffers' ages since the last call, "avg/max" in ms ("-" when none came with a time). Not the real-time thread.
+    func takeAge() -> String {
+        let (sum, n, top) = counters.withLock { c -> (UInt64, Int, UInt64) in
+            defer { c.ageSum = 0; c.ageN = 0; c.ageMax = 0 }
+            return (c.ageSum, c.ageN, c.ageMax)
+        }
+        return n == 0 ? "-" : String(format: "%.1f/%.1f", Double(sum) / Double(n) / 1e6, Double(top) / 1e6)
     }
 
     /// Capture queue: up to `limit` samples, oldest first, and how many a full ring dropped since the last read.

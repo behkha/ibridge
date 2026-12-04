@@ -23,10 +23,7 @@ struct KeypadView: View {
                 TabHeader(title: "Keypad", onPill: onPill) { EmptyView() }
                 Spacer(minLength: 8)
                 VStack(spacing: 4) {
-                    Text(Fmt.phone(number.isEmpty ? " " : number))
-                        .font(.app(36, .medium)).tracking(1).foregroundStyle(Palette.ink)
-                        .lineLimit(1).minimumScaleFactor(0.5)
-                        .environment(\.layoutDirection, .leftToRight)
+                    TypedNumber(text: Fmt.phone(number.isEmpty ? " " : number))
                     let name = store.contactName(for: number)
                     Button { open() } label: {
                         Text(name ?? " ").font(.app(17, .semibold)).foregroundStyle(Palette.accent)
@@ -43,7 +40,7 @@ struct KeypadView: View {
                 if store.callsReady { callKeys } else { textKey }
                 Spacer(minLength: 8)
             }
-            .background(Color.white)
+            .background(Palette.page)
             .navigationTitle("Keypad")
             .toolbar(.hidden, for: .navigationBar)
             .routes($path)
@@ -56,7 +53,7 @@ struct KeypadView: View {
             Label("Text", systemImage: "message")
                 .font(.app(17, .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, 30).frame(height: 56)
-                .background(Palette.accent, in: Capsule())
+                .background(Palette.fill, in: Capsule())
         }
         .buttonStyle(FilledButtonStyle())
         .disabled(number.count < 3)
@@ -118,6 +115,46 @@ struct KeypadView: View {
     }
 }
 
+/// The number so far: a typed digit grows in while the others make room. A long one is drawn whole, to shrink.
+private struct TypedNumber: View {
+    var text: String
+
+    private struct Char: Identifiable { var id: Int; var text: String }
+
+    /// A digit keeps its identity when a space is put before it.
+    private var chars: [Char] {
+        var digits = 0, spaces = 0
+        return text == " " ? [] : text.map { c in
+            if c == " " { spaces += 1; return Char(id: -spaces, text: " ") }
+            digits += 1
+            return Char(id: digits, text: String(c))
+        }
+    }
+
+    var body: some View {
+        Group {
+            if text.count > 14 {
+                Text(text).tracking(1).minimumScaleFactor(0.5)
+            } else {
+                HStack(spacing: 1) {
+                    Text(" ").frame(width: 0) // keeps the line's height
+                    ForEach(chars) { c in
+                        Text(c.text)
+                            .transition(.asymmetric(insertion: Motion.calm ? .identity : .scale(scale: 0.78).combined(with: .opacity).animation(.easeOut(duration: 0.15)), removal: .identity))
+                    }
+                }
+                .animation(Motion.calm ? nil : .easeOut(duration: 0.2), value: text)
+            }
+        }
+        .font(.app(36, .medium)).foregroundStyle(Palette.ink)
+        .lineLimit(1)
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityHidden(text == " ")
+    }
+}
+
 /// Quick text: favorites on top; a row opens the conversation (a picker when there are several numbers).
 struct ContactsView: View {
     @Environment(Store.self) private var store
@@ -143,10 +180,11 @@ struct ContactsView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(alignment: .top, spacing: 12) {
                                 ForEach(favorites) { c in
-                                    Button { path = [.contact(c.id)] } label: {
+                                    Button { fly("poster.", c, contact: true) { path = [.contact(c.id)] } } label: {
                                         VStack(spacing: 6) {
-                                            Poster(contact: c)
+                                            Poster(contact: c).flightMark("poster." + c.id + ".photo")
                                             Text(Fmt.firstName(c.name)).font(.app(13)).foregroundStyle(Palette.ink).lineLimit(1)
+                                                .flightMark("poster." + c.id + ".name")
                                         }
                                         .frame(width: 80)
                                     }
@@ -165,7 +203,7 @@ struct ContactsView: View {
                         Button { open(c) } label: { ContactRow(contact: c) }
                             .buttonStyle(.plain)
                             .accessibilityAction(named: "Contact") { path = [.contact(c.id)] }
-                            .overlay(alignment: .leading) { PhotoTap(contact: c, size: 40) { path = [$0] } }
+                            .overlay(alignment: .leading) { PhotoTap(contact: c, size: 40) { r in fly("contact.", c, contact: true) { path = [r] } } }
                             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                             .listRowSeparatorTint(Palette.separator)
                             .alignmentGuide(.listRowSeparatorLeading) { _ in 52 }
@@ -174,7 +212,7 @@ struct ContactsView: View {
                 .listStyle(.plain)
                 .refreshable { central?.refreshContacts() }
             }
-            .background(Color.white)
+            .background(Palette.page)
             .navigationTitle("Contacts")
             .toolbar(.hidden, for: .navigationBar)
             .routes($path)
@@ -192,7 +230,14 @@ struct ContactsView: View {
     }
 
     private func open(_ c: Contact) {
-        if c.phones.count > 1 { picking = c } else if let p = c.phones.first { path = [.chat(Chat(thread: nil, addr: p.n))] }
+        if c.phones.count > 1 { picking = c } else if let p = c.phones.first {
+            fly("contact.", c, contact: false) { path = [.chat(Chat(thread: nil, addr: p.n))] }
+        }
+    }
+
+    private func fly(_ mark: String, _ c: Contact, contact: Bool, push: () -> Void) {
+        Flight.shared.go(mark + c.id, name: Fmt.digits(c.name), tint: store.tintColor(for: c.phones.first?.n ?? c.id, title: c.name),
+                         image: store.photos.image(c, large: contact), contact: contact, push: push)
     }
 }
 
@@ -204,8 +249,10 @@ private struct ContactRow: View {
         let c = contact
         HStack(spacing: 12) {
             Avatar(title: c.name, tint: store.tintColor(for: c.phones.first?.n ?? c.id, title: c.name), size: 40, image: store.photos.image(c))
+                .flightMark("contact." + c.id + ".photo")
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.name).font(.app(17, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    .flightMark("contact." + c.id + ".name")
                 if let p = c.phones.first {
                     Text(Fmt.phone(p.n))
                         .font(.app(14)).foregroundStyle(Palette.secondary)

@@ -58,7 +58,12 @@ final class Store {
     static let contactsVersionNow = 2
     var latestCode: OneTimeCode?
     var ringing: (id: String, addr: String, name: String?)?
-    var pairingError: String?
+    /// Why the last pairing stopped, or why there is no phone any more; shown on the pairing screen.
+    var pairingError: String? { didSet { if pairingError == nil { pairingFix = nil } } }
+    /// What its button does, if it has one.
+    var pairingFix: PairingFix?
+    /// Apple's accessory card is open over the pairing screen.
+    var cardOpen = false
     /// Avatar colour per address, assigned in order of first sight and kept.
     var tints: [String: Int] = [:]
     var cursors: [String: String] = [:]
@@ -70,6 +75,10 @@ final class Store {
     private(set) var syncProgress: Double?
     /// CallKit has a call. Set by the call manager.
     var inCall = false
+    /// That call, once placed or answered here; a failed one stays a moment. Set by the call manager.
+    var activeCall: ActiveCall?
+    /// Its screen is open; put away, a strip leads back to it.
+    var callShown = false
     /// Android answers no `sync` while a call rings or is relayed (PROTOCOL.md 8).
     var syncPaused: Bool { ringing != nil || inCall }
     /// Pages of a contacts sync still running.

@@ -31,6 +31,34 @@ final class Central: NSObject {
     /// Set while the user is pairing; cleared on success or failure.
     private var pairing: PairingStart?
     private var pairingStarted = Date.distantPast
+    /// A pairing asked for while the unlinked phone is being told or taken off Apple's list.
+    private var queued: PairingStart?
+    /// Counts the pairing's waits for the phone, so only the newest one ends it.
+    private var waits = 0
+    /// This pairing's phone was just added on Apple's card.
+    private var fromCard = false
+    private var cardID: UUID?
+    /// Pairings in a row the listed phone refused: its code is closed, or it is the wrong phone.
+    private var refusals = 0
+    /// Counts pair() calls: a pairing started again leaves the older one's late answers unused.
+    private var tries = 0
+    /// When each QR was first scanned: its token lasts 5 minutes on Android.
+    private var scanned: [Data: Date] = [:]
+    /// When the last central was released; the card waits until it is surely gone.
+    private var centralGone = Date.distantPast
+    /// The phone's name at the last pairing: a typed code lists it on Apple's card as "Android phone".
+    private var lastName: String? {
+        get { UserDefaults.standard.string(forKey: "peer-name") }
+        set { UserDefaults.standard.set(newValue, forKey: "peer-name") }
+    }
+    /// Unlinked a moment ago over a live link; its NOT_PAIRED is on the way.
+    private var leaving = false
+    private var removing = false
+    /// The unlinked phone leaves Apple's list once it was told.
+    private var forget: Bool {
+        get { UserDefaults.standard.bool(forKey: "ask-forget") }
+        set { UserDefaults.standard.set(newValue, forKey: "ask-forget") }
+    }
     /// Peripherals that answered NOT_PAIRED: someone else's iBridge. Ignored for 15 minutes.
     private var ignored: [UUID: Date] = [:]
     /// The Android phone the user unlinked while it was out of reach: kept only to tell it `unpair` at the next link.
@@ -61,13 +89,17 @@ final class Central: NSObject {
         calls.send = { [weak self] m in self?.send(m) ?? false }
         calls.sendAudio = { [weak self] plain, at in self?.sendAudio(plain, at: at) }
         retired = Keychain.read("ibridge-retired").flatMap { try? JSONDecoder().decode(PairedPeer.self, from: $0) }
-        manager = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionRestoreIdentifierKey: "app.ibridge.central"])
+        Accessories.shared.onRemoved = { [weak self] in self?.removedInSettings() }
+        Accessories.shared.start(peripheral: lastKnown, name: store.peer?.name) { [weak self] in self?.startCentral() }
         // Never sit idle while not linked, and never trust a "linked" state Android no longer shares.
         watchdog = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkLink() }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkLink(probe: true) }
+            MainActor.assumeIsolated {
+                self?.checkLink(probe: true)
+                self?.tidy()
+            }
         }
         store.onMorePages = { [weak self] kind, cursor in self?.sync(kind, from: cursor) }
         store.onOutbox = { [weak self] in self?.flush() }
@@ -80,28 +112,207 @@ final class Central: NSObject {
     // MARK: public
 
     func pair(_ start: PairingStart) {
+        store.pairingError = nil
+        if leaving || removing { queued = start; return }
+        let list = Accessories.shared
+        if list.supported, let peer = store.peer, case .qr(let key, _, let name) = start, key != peer.publicKey, name != peer.name {
+            pairingFailed(String(localized: "This is \(Fmt.isolate(name)). Unlink \(Fmt.isolate(peer.name)) first."), .unlink)
+            return
+        }
         pairing = start
         pairingStarted = Date()
+        tries += 1
+        if case .qr(_, let token, _) = start, scanned[token] == nil { scanned[token] = Date() }
+        fromCard = false
+        cardID = nil
         ignored = [:]
-        store.pairingError = nil
         disconnect()
-        connectOrScan()
         Notify.cancelLeftBehind() // the user is pairing with the phone at hand, not leaving it
+        guard list.supported else { connectOrScan(); return }
+        expectPhone()
+        let n = tries
+        list.ready { [weak self] in
+            if let self, n == tries, pairing == start { findPhone() }
+        }
     }
 
     func cancelPairing() {
         pairing = nil
-        if store.peer == nil { disconnect(); manager.stopScan() }
+        queued = nil
+        waits += 1
+        if store.peer == nil { disconnect(); manager?.stopScan() }
     }
 
     func unpair() {
         // `send` only queues, and Android may be out of reach: keep its key until Android shows it forgot this
         // iPhone (NOT_PAIRED from that phone), so it never waits for this iPhone forever.
-        send(["t": "unpair"])
+        let told = send(["t": "unpair"])
         if let p = store.peer { retired = p; retiredID = lastKnown }
         lastKnown = nil
+        forget = Accessories.shared.supported
+        leaving = told
         store.unpair()
+        guard told else { disconnect(); connectOrScan(); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.disconnect() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.connectOrScan() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.farewellDone() }
+    }
+
+    // MARK: Apple's card (docs/notes/ask-pairing.md)
+
+    /// The phone on Apple's list is tried first; a phone that isn't on it can only be found by the card.
+    private func findPhone() {
+        guard let start = pairing else { return }
+        let list = Accessories.shared
+        if list.isEmpty {
+            openCard()
+        } else if store.peer == nil, refusals >= 2 || isOther(start) {
+            replacePhone()
+        } else {
+            startCentral()
+            connectOrScan()
+        }
+    }
+
+    /// Surely not the phone on Apple's list. A reinstalled iBridge has a new key and the same name.
+    private func isOther(_ start: PairingStart) -> Bool {
+        guard case .qr(let key, _, let name) = start else { return false }
+        return key != store.dataOwner && name != lastName && !Accessories.shared.has(name: name)
+    }
+
+    private func replacePhone() {
+        refusals = 0
+        disconnect()
+        remove { [weak self] result in
+            guard let self, pairing != nil else { return }
+            // A phone Apple still lists is hidden from the card: say so instead of searching for 30 s.
+            if result == .removed { openCard() } else { notFound() }
+        }
+    }
+
+    private func openCard() {
+        guard let start = pairing else { return }
+        stopCentral()
+        store.cardOpen = true
+        // The card fails while a central is alive, and a released one takes a moment to go.
+        let wait = max(0, 0.5 - Date().timeIntervalSince(centralGone))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.showCard(start) }
+    }
+
+    private func showCard(_ start: PairingStart) {
+        guard pairing == start else { // cancelled meanwhile
+            store.cardOpen = false
+            if !Accessories.shared.isEmpty || store.peer != nil { startCentral() }
+            return
+        }
+        Accessories.shared.showCard(name: start.name ?? String(localized: "Android phone")) { [weak self] answer in
+            guard let self else { return }
+            store.cardOpen = false
+            switch answer {
+            case .added(let id) where pairing == start:
+                log.notice("pairing with the phone from the card")
+                fromCard = true
+                cardID = id
+                startCentral()
+                expectPhone(within: 30)
+            case .notFound where pairing == start:
+                notFound()
+            case .closed where pairing == start:
+                pairing = nil
+                pairingFailed(start.name.map { String(localized: "\(Fmt.isolate($0)) isn’t connected.") }
+                    ?? String(localized: "Your Android phone isn’t connected."), .connect)
+            default:
+                break
+            }
+            if !Accessories.shared.isEmpty || store.peer != nil { startCentral() }
+        }
+    }
+
+    /// The phone is right here, so it answers in seconds. Silence: it isn't the one on Apple's list, or its code is closed.
+    private func expectPhone(within seconds: Double = 15) {
+        waits += 1
+        let n = waits
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, n == waits, pairing != nil, !store.cardOpen, !removing else { return }
+            if peripheral?.state == .connected { expectPhone(); return } // the phones' own pairing questions may be up
+            if store.peer == nil, !fromCard, manager?.state == .poweredOn, !Accessories.shared.isEmpty { replacePhone() } else { notFound() }
+        }
+    }
+
+    private func notFound() {
+        let name = pairing?.name
+        pairing = nil
+        pairingFailed(name.map { String(localized: "Can’t find \(Fmt.isolate($0)). Keep its pairing code open and nearby.") }
+            ?? String(localized: "Can’t find your Android phone. Keep its pairing code open and nearby."), .tryAgain)
+        disconnect()
+        connectOrScan() // a linked phone's normal link goes on
+    }
+
+    private func pairingFailed(_ why: String, _ fix: PairingFix? = nil) {
+        log.notice("pairing stopped: \(String(describing: fix), privacy: .public)")
+        store.pairingError = why
+        store.pairingFix = fix
+    }
+
+    private func startCentral() {
+        guard manager == nil else { return }
+        manager = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionRestoreIdentifierKey: "app.ibridge.central"])
+    }
+
+    private func stopCentral() {
+        if manager != nil { centralGone = Date() }
+        disconnect()
+        manager?.stopScan()
+        manager?.delegate = nil
+        manager = nil
+    }
+
+    private func remove(_ id: UUID? = nil, then: @escaping (Accessories.Removal) -> Void) {
+        removing = true
+        Accessories.shared.remove(id) { [weak self] result in
+            guard let self else { return }
+            removing = false
+            if result == .removed { refusals = 0 }
+            if Accessories.shared.isEmpty { stopCentral() }
+            then(result)
+            goOn()
+        }
+    }
+
+    /// After Unlink: once the old phone was told, it leaves Apple's list too. Apple may ask, so only with iBridge on screen;
+    /// a no to Apple's question is the user's answer, anything else is tried again the next time iBridge is open.
+    private func tidy() {
+        guard forget, retired == nil, store.peer == nil, pairing == nil, !removing, UIApplication.shared.applicationState == .active else { return }
+        Accessories.shared.ready { [weak self] in
+            guard let self, forget, retired == nil, store.peer == nil, pairing == nil, !removing, UIApplication.shared.applicationState == .active else { return }
+            remove { [weak self] result in if result != .failed { self?.forget = false } }
+        }
+    }
+
+    private func farewellDone() {
+        guard leaving else { return }
+        leaving = false
+        tidy()
+        goOn()
+    }
+
+    private func goOn() {
+        guard let start = queued, !leaving, !removing else { return }
+        queued = nil
+        pair(start)
+    }
+
+    private func removedInSettings() {
+        log.notice("the phone was removed in Settings")
+        let name = store.peer?.name
+        stopCentral()
+        retired = nil
+        retiredID = nil
+        forget = false
+        lastKnown = nil
+        guard let name else { return }
+        store.unpair()
+        pairingFailed(String(localized: "\(Fmt.isolate(name)) was removed in Settings. Pair again."))
     }
 
     /// Queues the text in the outbox; it goes now when live, or once the link is back.
@@ -251,7 +462,7 @@ final class Central: NSObject {
     /// Keeps a scan and a pending connect running while not linked. With `probe`, pings a link that looks live:
     /// a restarted Android can leave the radio link up with no session behind it.
     private func checkLink(probe: Bool = false) {
-        guard manager.state == .poweredOn, store.peer != nil || pairing != nil || retired != nil else { return }
+        guard manager != nil, manager.state == .poweredOn, !removing, store.peer != nil || pairing != nil || retired != nil else { return }
         if let sent = pingSentAt, Date().timeIntervalSince(sent) > 5 {
             log.notice("no pong in 5 s; dropping a dead link")
             pingSentAt = nil
@@ -275,10 +486,12 @@ final class Central: NSObject {
     }
 
     private func connectOrScan() {
-        guard manager.state == .poweredOn, peripheral == nil else { return }
+        // Not while Apple asks about removing the phone: a link to it would end the pairing that replaces it.
+        guard manager != nil, manager.state == .poweredOn, peripheral == nil, !removing else { return }
         if pairing == nil, store.peer == nil, retired == nil { return }
-        if pairing == nil, let id = lastKnown, !isIgnored(id), let p = manager.retrievePeripherals(withIdentifiers: [id]).first {
-            log.notice("pending connect to last known \(id.uuidString.prefix(8), privacy: .public)")
+        let wanted = pairing == nil ? lastKnown : cardID
+        if let id = wanted, !isIgnored(id), let p = manager.retrievePeripherals(withIdentifiers: [id]).first {
+            log.notice("pending connect to \(id.uuidString.prefix(8), privacy: .public)")
             connect(p) // pending connects never time out on iOS
         }
         log.notice("scanning")
@@ -298,7 +511,7 @@ final class Central: NSObject {
     }
 
     private func disconnect() {
-        if let p = peripheral { manager.cancelPeripheralConnection(p) }
+        if let p = peripheral { manager?.cancelPeripheralConnection(p) }
         reset()
     }
 
@@ -365,6 +578,7 @@ final class Central: NSObject {
     }
 
     private func ready() {
+        guard handshake == nil else { return } // one handshake per link
         let h = Handshake(identity: Identity.shared, myName: deviceName())
         handshake = h
         do {
@@ -383,6 +597,10 @@ final class Central: NSObject {
             case .send(let p): queue(p)
             case .paired(let peer):
                 pairing = nil
+                queued = nil
+                refusals = 0
+                forget = false
+                lastName = peer.name
                 // Re-pairing the same Android replaces its key there. A different phone: the old one keeps waiting until Unlink on it.
                 retired = nil
                 PeerStore.save(peer)
@@ -393,10 +611,12 @@ final class Central: NSObject {
                 log.notice("live with the unlinked phone: telling it unpair")
                 send(["t": "unpair"]) // retired ends when that phone answers NOT_PAIRED on the next try
                 retiredID = peripheral?.identifier
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.disconnect(); self?.manager.stopScan() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.disconnect(); self?.manager?.stopScan() }
             case .live:
                 log.notice("live")
                 retryDelay = 1
+                refusals = 0
+                lastName = store.peer?.name
                 store.link = .linked
                 store.session = UUID().uuidString
                 lastKnown = peripheral?.identifier
@@ -440,7 +660,10 @@ final class Central: NSObject {
                     contactsAgain = false
                     refreshContacts()
                 }
-                if m.str("t") == "unpair" { lastKnown = nil }
+                if m.str("t") == "unpair" {
+                    lastKnown = nil
+                    pairingFailed(String(localized: "Your Android phone unlinked this iPhone. Pair again."))
+                }
                 pumpPhotos()
             }
         }
@@ -453,29 +676,56 @@ final class Central: NSObject {
             switch e {
             case .notPaired where pairing == nil:
                 if let id { ignored[id] = Date() }
-                if store.peer == nil, retired != nil, retiredID == nil || id == retiredID { retired = nil; retiredID = nil } // it forgot this iPhone
+                if store.peer == nil, retired != nil, retiredID == nil || id == retiredID { // it forgot this iPhone
+                    retired = nil
+                    retiredID = nil
+                    DispatchQueue.main.async { [weak self] in
+                        self?.tidy()
+                        self?.farewellDone()
+                    }
+                }
                 // Our own Android no longer knows this iPhone: it was unlinked or reinstalled there.
                 if id != nil, id == lastKnown {
                     lastKnown = nil
                     store.unpair()
-                    store.pairingError = String(localized: "Your Android phone unlinked this iPhone. Pair again.")
+                    pairingFailed(String(localized: "Your Android phone unlinked this iPhone. Pair again."))
                 }
+            case .pairingClosed where pairing != nil && Accessories.shared.supported:
+                // Only the phone on Apple's list can answer: its code is closed, or the wrong phone was picked.
+                refusals = fromCard ? 2 : refusals + 1
+                notFound()
+                return
             case .pairingClosed where pairing != nil:
                 // Some other iBridge phone nearby, or ours with its pairing sheet closed. Keep looking for a while.
                 if let id { ignored[id] = Date() }
                 if Date().timeIntervalSince(pairingStarted) > 30 {
                     pairing = nil
-                    store.pairingError = String(localized: "Can’t find your Android phone. Keep its pairing code open and nearby.")
+                    pairingFailed(String(localized: "Can’t find your Android phone. Keep its pairing code open and nearby."))
                 }
+            case .badProof where fromCard && fresh(pairing):
+                // The scanned code's own phone would have known it: another one was picked on the card.
+                let name = pairing?.name ?? ""
+                pairing = nil
+                pairingFailed(String(localized: "That isn’t \(Fmt.isolate(name)). Try again."), .tryAgain)
+                refusals = 2 // should Apple's question be answered with no, the next pairing asks again
+                disconnect()
+                remove(id) { _ in }
+                return
             case .codeMismatch, .badProof:
-                if pairing != nil { store.pairingError = String(localized: "The code didn’t match. Check it and try again."); pairing = nil }
+                if pairing != nil { pairingFailed(String(localized: "The code didn’t match. Check it and try again.")); pairing = nil }
             case .tooManyAttempts:
-                store.pairingError = String(localized: "Too many tries. Reopen the pairing code on Android.")
+                pairingFailed(String(localized: "Too many tries. Reopen the pairing code on Android."))
                 pairing = nil
             default: break
             }
         }
         reconnect()
+    }
+
+    /// A QR scanned within its 5 minutes: a failed proof then means another phone, not a renewed code.
+    private func fresh(_ start: PairingStart?) -> Bool {
+        guard case .qr(_, let token, _)? = start, let at = scanned[token] else { return false }
+        return Date().timeIntervalSince(at) < 270
     }
 
     private static var appState: String {
@@ -551,6 +801,9 @@ extension Central: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
         MainActor.assumeIsolated {
             log.notice("connected \(p.identifier.uuidString.prefix(8), privacy: .public)")
+            guard p === peripheral else { return }
+            rx = nil // a new link: nothing of an older one may stand in for its own subscription and handshake
+            handshake = nil
             p.discoverServices([Proto.service])
         }
     }
@@ -568,8 +821,12 @@ extension Central: CBCentralManagerDelegate {
 }
 
 extension Central: CBPeripheralDelegate {
+    /// False for a late answer from a link that was dropped: the same object may already be connecting again.
+    private func isCurrent(_ p: CBPeripheral) -> Bool { p === peripheral && p.state == .connected }
+
     nonisolated func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated {
+            guard isCurrent(p) else { return }
             // Bonded, iOS may reconnect before Android's iBridge service is up. Keep the link and look again:
             // didModifyServices or the watchdog retries discovery.
             guard let s = p.services?.first(where: { $0.uuid == Proto.service }) else {
@@ -584,6 +841,9 @@ extension Central: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         MainActor.assumeIsolated {
+            // A second look at the services (the watchdog's, or iBridge coming back on screen) can end after the first one:
+            // subscribing again would start a second handshake on this link, and Android refuses that one.
+            guard isCurrent(p), rx == nil else { return }
             rx = service.characteristics?.first { $0.uuid == Proto.rx }
             // Missing when discovery raced Android re-adding its service: start over rather than sit idle.
             guard rx != nil, let tx = service.characteristics?.first(where: { $0.uuid == Proto.tx }) else {
@@ -597,13 +857,14 @@ extension Central: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
+            guard isCurrent(p) else { return }
             if c.isNotifying { ready() } else { reconnect() }
         }
     }
 
     nonisolated func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            guard let chunk = c.value, let h = handshake else { return }
+            guard isCurrent(p), let chunk = c.value, let h = handshake else { return }
             do {
                 if let packet = try deframer.feed(chunk) { handle(try h.receive(packet)) }
             } catch { fail(error) }
@@ -612,6 +873,7 @@ extension Central: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ p: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
         MainActor.assumeIsolated {
+            guard isCurrent(p) else { return }
             log.notice("Android's services changed")
             if invalidatedServices.contains(where: { $0.uuid == Proto.service }) {
                 // Android's iBridge restarted under us: the old session is gone.

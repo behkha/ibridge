@@ -58,6 +58,35 @@ class Adb(private val context: Context) {
         Settings.Secure.getInt(context.contentResolver, "rampart_main_switch_enabled").let { it == 1 }
     } catch (e: Exception) { null }
 
+    // ---- HyperOS (Xiaomi, Redmi, POCO): docs/notes/hyperos-call-helper.md ----
+
+    /** Xiaomi's HyperOS or MIUI, which add two switches before the helper can keep calls going after a restart. */
+    val hyperOs: Boolean by lazy { sysprop("ro.mi.os.version.name").isNotEmpty() || sysprop("ro.miui.ui.version.name").isNotEmpty() }
+
+    /** HyperOS "Background autostart" for iBridge (its app-op 10008); null when the phone doesn't say. */
+    val autostart: Boolean? get() = if (!hyperOs) null else runCatching {
+        val ops = context.getSystemService(android.app.AppOpsManager::class.java)
+        val mode = android.app.AppOpsManager::class.java.getMethod("checkOpNoThrow", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java)
+            .invoke(ops, OP_AUTOSTART, android.os.Process.myUid(), context.packageName) as Int
+        mode == android.app.AppOpsManager.MODE_ALLOWED
+    }.getOrNull()
+
+    /**
+     * The phone restarted since the setup sheet first asked for one: HyperOS applies "USB debugging (Security settings)"
+     * only after a restart. The first call remembers the boot count.
+     */
+    fun restartedSinceAsked(): Boolean {
+        val now = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        if (canSwitch) { prefs.edit().remove("restart_asked_boot").apply(); return false } // done: a later loss starts over
+        val asked = prefs.getInt("restart_asked_boot", -1)
+        if (asked < 0) { prefs.edit().putInt("restart_asked_boot", now).apply(); return false }
+        return now > asked
+    }
+
+    private fun sysprop(key: String): String = runCatching {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, key) as String
+    }.getOrDefault("")
+
     /** iBridge turned Wireless debugging on and has not seen it off since (kept across a process death mid-start). */
     val wirelessOurs get() = prefs.getBoolean("wireless_ours", false)
 
@@ -91,12 +120,18 @@ class Adb(private val context: Context) {
         loadKey()
         // mDNS can still hold the port of an earlier Wireless debugging session: try every port seen for this phone.
         // Right after Wireless debugging turns on, the new port is announced a moment later: look again a few times.
-        val refused = HashSet<Int>()
+        // No new record of this phone: adbd's announcement may have failed (HyperOS starts mdnsd on demand and adbd's
+        // first registration can come too early, error -65563; adbd does not retry while Wireless debugging stays on).
+        // Then this phone's own listening ports are searched once (docs/notes/hyperos-call-helper.md).
+        val tried = HashSet<Int>()
+        var scanned = false
         var last: Exception? = null
         repeat(4) { round ->
             if (round > 0) Thread.sleep(2_000)
-            for (port in discoverAll(CONNECT, 8_000, settleMs = 1_500)) {
-                if (!refused.add(port)) continue
+            var ports = discoverAll(CONNECT, 8_000, settleMs = 1_500)
+            if (!scanned && ports.all { it in tried }) { scanned = true; ports = ports + scanLoopback() }
+            for (port in ports) {
+                if (!tried.add(port)) continue
                 try {
                     Kadb.create(LOCALHOST, port, connectTimeout = 5_000, socketTimeout = 15_000).use { k ->
                         val r = k.shell(command)
@@ -110,6 +145,44 @@ class Adb(private val context: Context) {
         }
         throw last ?: IllegalStateException("no Wireless debugging service")
     }
+
+    /**
+     * adbd's Wireless debugging port without mDNS: the loopback ports in Android's ephemeral range (37000-50000, then the
+     * kernel's 32768-60999) whose listener answers an ADB hello with STLS, which only adbd's TLS server does. Only this
+     * phone's loopback is searched, and the connection after it is still TLS with iBridge's paired key.
+     */
+    private fun scanLoopback(): List<Int> {
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(32)
+        try {
+            for (range in listOf(37_000..50_000, (32_768..36_999) + (50_001..60_999))) {
+                val found = range.map { p -> pool.submit<Int?> { p.takeIf { speaksTls(it) } } }.mapNotNull { it.get() }
+                if (found.isNotEmpty()) {
+                    Log.i(TAG, "adb: no mDNS record of this phone; adbd found on $found by its loopback ports in ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+                    return found
+                }
+            }
+        } finally { pool.shutdownNow() }
+        Log.i(TAG, "adb: no mDNS record of this phone and no adbd on its loopback ports (${android.os.SystemClock.elapsedRealtime() - t0} ms)")
+        return emptyList()
+    }
+
+    /** True when 127.0.0.1:[port] answers an ADB CNXN with STLS (adbd's TLS server asking for the TLS handshake). */
+    private fun speaksTls(port: Int): Boolean = runCatching {
+        java.net.Socket().use { s ->
+            s.connect(java.net.InetSocketAddress(LOCALHOST, port), 300)
+            s.soTimeout = 1_000
+            val payload = "host::\u0000".toByteArray()
+            val head = java.nio.ByteBuffer.allocate(24 + payload.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(A_CNXN).putInt(0x01000001).putInt(256 * 1024).putInt(payload.size)
+                .putInt(payload.sumOf { it.toInt() and 0xFF }).putInt(A_CNXN.inv()).put(payload)
+            s.getOutputStream().apply { write(head.array()); flush() }
+            val reply = ByteArray(24)
+            java.io.DataInputStream(s.getInputStream()).readFully(reply)
+            val b = java.nio.ByteBuffer.wrap(reply).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            b.getInt(0) == A_STLS && b.getInt(20) == A_STLS.inv()
+        }
+    }.getOrDefault(false)
 
     /**
      * Finds this phone's own adbd service of [type] by mDNS (other phones on the same Wi-Fi advertise too) and
@@ -204,5 +277,8 @@ class Adb(private val context: Context) {
         const val LOCALHOST = "127.0.0.1"
         const val PAIRING = "_adb-tls-pairing._tcp"
         const val CONNECT = "_adb-tls-connect._tcp"
+        private const val OP_AUTOSTART = 10008
+        private const val A_CNXN = 0x4e584e43
+        private const val A_STLS = 0x534c5453
     }
 }

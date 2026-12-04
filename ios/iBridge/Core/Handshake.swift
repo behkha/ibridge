@@ -6,6 +6,9 @@ enum PairingStart: Equatable {
     case qr(androidKey: Data, token: Data, name: String)
     case code(String)
 
+    /// The phone's name, from the QR.
+    var name: String? { if case .qr(_, _, let name) = self { name } else { nil } }
+
     /// Parses `ibridge://pair?v=1&k=…&t=…&n=…` (PROTOCOL.md 4.1).
     static func parse(_ uri: String) -> PairingStart? {
         guard let c = URLComponents(string: uri), c.scheme == "ibridge", c.host == "pair" else { return nil }

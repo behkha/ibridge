@@ -36,7 +36,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -100,7 +102,13 @@ class BridgeService : Service() {
         })
         getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(netWatch, observerHandler)
         scope.launch { calls.collect { gatt.post { onCallEvent(it) } } }
-        scope.launch { Pairing.window.collect { gatt.setFastAdvertising(it != null) } }
+        scope.launch {
+            Pairing.window.collectLatest {
+                gatt.setFastAdvertising(it != null)
+                // Swiped away with the sheet open, nothing closes the window: its 5 minutes end the name and the fast advertising.
+                if (it != null) { delay(it.expiresAt - System.currentTimeMillis()); gatt.setFastAdvertising(false) }
+            }
+        }
         Link.setSignal(phone.signalLevel())
         CallAudio.init(this)
         CallAudio.listener = relay

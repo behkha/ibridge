@@ -6,6 +6,7 @@ struct MessagesView: View {
     var onPill: () -> Void
     @State private var query = ""
     @State private var path: [Route] = []
+    @State private var moves = ListMoves()
 
     private var rows: [ThreadRow] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -17,26 +18,30 @@ struct MessagesView: View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 TabHeader(title: "Messages", onPill: onPill) { SearchField(text: $query) }
-                if case .outOfReach(let since) = store.link {
+                if let since = Motion.shared.awaySince {
                     OutOfReachStrip(name: store.peerName, since: since,
                                     message: "\(store.peerName) is out of reach since \(Fmt.time(since)). Texts arrive when it’s back.")
+                        .transition(.opacity)
                 }
                 if let code = store.freshCode, query.isEmpty { CodeCard(code: code) }
                 List {
                     ForEach(rows) { row in
                         let pin = Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
-                        Button { path = [.chat(Chat(thread: row.id, addr: row.addr))] } label: { ThreadCell(row: row) }
+                        Button { fly(row, contact: false) { path = [.chat(Chat(thread: row.id, addr: row.addr))] } } label: {
+                            ThreadCell(row: row)
+                                .modifier(PushedRow(id: row.id, moves: moves))
+                        }
                             .buttonStyle(.plain)
                             .accessibilityAction(named: "Contact") { if let c = store.contact(for: row.addr) { path = [.contact(c.id)] } }
                             .overlay(alignment: .topLeading) {
-                                PhotoTap(contact: store.contact(for: row.addr), size: 48) { path = [$0] }
+                                PhotoTap(contact: store.contact(for: row.addr), size: 48) { r in fly(row, contact: true) { path = [r] } }
                                     .padding(.leading, 16).padding(.top, Font.isPersian ? 8 : 10)
                             }
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden) // the cell draws its own
-                            .listRowBackground(row.pinned ? Palette.codeBg : Color.white)
+                            .listRowBackground(row.pinned ? Palette.codeBg : Palette.page)
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                Button { store.togglePin(chat: row.addr) } label: { pin }.tint(Palette.accent)
+                                Button { store.togglePin(chat: row.addr) } label: { pin }.tint(Palette.fill)
                             }
                             // Only while Android relays calls and is in reach; a sender without a number can't be called.
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -57,9 +62,12 @@ struct MessagesView: View {
                 }
                 .listStyle(.plain)
                 .environment(\.defaultMinListRowHeight, 0)
+                .onChange(of: query.isEmpty ? rows.map { ListMoves.Key(id: $0.id, last: $0.last.id) } : []) { old, new in
+                    if store.syncProgress == nil, let m = ListMoves.between(old, new) { moves = m }
+                }
                 .scrollDismissesKeyboard(.immediately)
             }
-            .background(Color.white)
+            .background(Palette.page)
             .navigationTitle("Messages") // the back button's label in a conversation
             .toolbar(.hidden, for: .navigationBar)
             .routes($path)
@@ -79,6 +87,14 @@ struct MessagesView: View {
     }
 }
 
+private extension MessagesView {
+    func fly(_ row: ThreadRow, contact: Bool, push: () -> Void) {
+        Flight.shared.go("row." + row.id, name: Fmt.digits(row.title == row.addr ? Fmt.phone(row.title) : row.title),
+                         tint: store.tintColor(for: row.addr, title: row.title),
+                         image: store.photos.image(store.contact(for: row.addr), large: contact), contact: contact, push: push)
+    }
+}
+
 private struct ThreadCell: View {
     @Environment(Store.self) private var store
     var row: ThreadRow
@@ -89,11 +105,13 @@ private struct ThreadCell: View {
                 SpamAvatar(size: 48)
             } else {
                 Avatar(title: Fmt.digits(row.title), tint: store.tintColor(for: row.addr, title: row.title), image: store.photos.image(store.contact(for: row.addr)))
+                    .flightMark("row." + row.id + ".photo")
             }
             VStack(alignment: .leading, spacing: Font.isPersian ? 0 : 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(row.title == row.addr ? Fmt.ltr(Fmt.phone(row.title)) : Fmt.digits(row.title)).font(.app(Font.isPersian ? 16 : 17, .semibold))
                         .foregroundStyle(row.spam ? Palette.preview : Palette.ink).lineLimit(1)
+                        .flightMark("row." + row.id + ".name")
                     Spacer(minLength: 0)
                     if row.pinned {
                         Image(systemName: "pin.fill").font(.system(size: 13)).foregroundStyle(Palette.accent).accessibilityLabel("Pinned").padding(.trailing, -3)
@@ -111,15 +129,15 @@ private struct ThreadCell: View {
                         if row.spam { SpamTag() }
                     }
                     if row.unread > 0 {
-                        Text(Fmt.digits("\(row.unread)"))
+                        RollText(text: Fmt.digits("\(row.unread)"))
                             .font(.app(13, .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 22)
-                            .background(Palette.accent, in: Capsule())
+                            .background(Palette.fill, in: Capsule())
                     }
                 }
             }
             .padding(.bottom, Font.isPersian ? 8 : 10)
-            .overlay(alignment: .bottom) { Rectangle().fill(row.pinned ? Color(hex: 0xDDE6FA) : Palette.separator).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(row.pinned ? Palette.pinnedSeparator : Palette.separator).frame(height: 1) }
         }
         .padding(.horizontal, 16).padding(.top, Font.isPersian ? 8 : 10)
         .contentShape(Rectangle())
@@ -144,6 +162,9 @@ struct ConversationView: View {
     @State private var atBottom = true
     /// Incoming texts that arrived while scrolled up: the jump button's badge.
     @State private var unseen = 0
+    /// The texts there when it opened, and those that rose since.
+    @State private var known: Set<String>?
+    @State private var opened = Date.now
 
     var body: some View {
         // A "to:" thread holds only queued texts: once Android's copy arrives, the number's real thread takes over.
@@ -159,10 +180,12 @@ struct ConversationView: View {
             if !spam.isEmpty {
                 SpamBanner { store.markNotSpam(addr) }.padding(.horizontal, 16).padding(.bottom, 6)
             }
-            if case .outOfReach(let since) = store.link {
+            CallStrip().padding(.horizontal, 16).padding(.top, 4)
+            if let since = Motion.shared.awaySince {
                 OutOfReachStrip(name: store.peerName, since: since,
                                 message: "\(Fmt.isolate(store.peerName)) is out of reach since \(Fmt.time(since)). Texts arrive when it’s back.")
                     .padding(.top, 4)
+                    .transition(.opacity)
             }
             ScrollViewReader { proxy in
                 let pins = store.pins(in: items)
@@ -193,6 +216,9 @@ struct ConversationView: View {
                                 // Resend; the new copy replaces the failed one here (Android keeps its own record).
                                 store.retry(m)
                             }
+                            .modifier(RisingBubble(fresh: isFresh(m), delay: 0.233 * Double(items[..<i].reversed().prefix(2).prefix { isFresh($0) }.count)) {
+                                known?.insert(m.id)
+                            })
                             .id(m.id)
                         }
                         // iOS 17 has no scroll geometry to read: a lazy stack shows this only while the bottom is on screen.
@@ -231,14 +257,17 @@ struct ConversationView: View {
                     }
                 }
             }
-            Composer(addr: addr, sim: sim, showSim: sims > 1)
+            Clip(start: Flight.shared.job?.start, length: 0.5) { t in
+                Composer(addr: addr, sim: sim, showSim: sims > 1).offset(y: 100 * pow(1 - Table.ramp(t, 0.1, 0.5), 3))
+            }
         }
-        .background(Color.white)
+        .background(Palette.page)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 let contact = store.contact(for: addr)
                 let avatar = Avatar(title: Fmt.digits(title), tint: store.tintColor(for: addr, title: title), size: 38, image: store.photos.image(contact))
+                    .flightMark("page.photo").opacity(Flight.shared.job == nil ? 1 : 0)
                 if items.last.map(store.isSpam) == true {
                     SpamAvatar(size: 38)
                 } else if let contact {
@@ -251,11 +280,15 @@ struct ConversationView: View {
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         // Read as seen: on open, on each new text while open, and on coming back to the app.
-        .onAppear { seen(thread) }
+        .onAppear {
+            seen(thread)
+            if known == nil { known = Set(items.map(\.id)); opened = .now }
+        }
         .onChange(of: thread) { seen(thread) }
         .onChange(of: items.last?.id) { seen(thread) }
         .onChange(of: scenePhase) { seen(thread) }
         .onChange(of: store.locked) { seen(thread) }
+        .onChange(of: covered) { seen(thread) }
         .onDisappear { if store.openThread == thread { store.openThread = nil } }
     }
 
@@ -263,6 +296,7 @@ struct ConversationView: View {
     @ViewBuilder private func titleLines(_ title: String, _ addr: String) -> some View {
         let lines = VStack(spacing: 2) {
             Text(title == Fmt.phone(addr) ? Fmt.ltr(title) : Fmt.digits(title)).font(.app(16, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                .flightMark("page.name").opacity(Flight.shared.job == nil ? 1 : 0)
             if title != Fmt.phone(addr) {
                 Text(Fmt.phone(addr, localDigits: false)).font(.app(12)).foregroundStyle(Palette.secondary)
                     .environment(\.layoutDirection, .leftToRight)
@@ -277,10 +311,21 @@ struct ConversationView: View {
         }
     }
 
+    /// The call screen is over this one.
+    private var covered: Bool { store.callShown && store.activeCall != nil }
+
     private func seen(_ thread: String?) {
-        let looking = scenePhase == .active && !store.locked // behind the lock cover nothing is read
-        store.openThread = looking ? thread : nil
-        if looking, let thread { store.markRead(thread: thread) }
+        // Behind the lock cover or the call screen nothing is read.
+        let visible = scenePhase == .active && !store.locked && !covered
+        store.openThread = visible ? thread : nil
+        if visible, let thread { store.markRead(thread: thread) }
+    }
+
+    /// Arrived since it opened. Android's copy of a text sent from here replaces the queued one, which rose already.
+    private func isFresh(_ m: SMS) -> Bool {
+        guard let known else { return false }
+        // Older than this visit: a sync brought it.
+        return !known.contains(m.id) && m.ts > opened.addingTimeInterval(-15) && (m.incoming || m.id.hasPrefix("out-"))
     }
 
     private static let bottom = "bottom"
@@ -304,7 +349,7 @@ private struct PinBar: View {
             HStack(spacing: 10) {
                 VStack(spacing: 3) {
                     ForEach(0..<count, id: \.self) { i in
-                        Capsule().fill(i == index ? Palette.accent : Color(hex: 0xC9D6F3)).frame(width: 3)
+                        Capsule().fill(i == index ? Palette.accent : Palette.pinOff).frame(width: 3)
                     }
                 }
                 .frame(height: 34)
@@ -315,7 +360,7 @@ private struct PinBar: View {
                 Image(systemName: "pin.fill").font(.system(size: 16)).foregroundStyle(Palette.accent)
             }
             .padding(.horizontal, 16).frame(height: 52)
-            .background(Color.white)
+            .background(Palette.page)
             .overlay(alignment: .top) { Rectangle().fill(Palette.separator).frame(height: 1) }
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.separator).frame(height: 1) }
             .contentShape(Rectangle())
@@ -351,7 +396,9 @@ private struct Composer: View {
         let mic = (empty || dictation.running) && !store.inCall && (dictation.available || store.isDemo)
         HStack(spacing: 8) {
             HStack(alignment: .bottom, spacing: 0) {
-                TextField(placeholder, text: $draft, axis: .vertical)
+                TextField("", text: $draft, prompt: Text(placeholder).foregroundStyle(Palette.secondary), axis: .vertical)
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityLabel(placeholder)
                     .font(.app(Font.isPersian ? 16 : 17)).lineLimit(1...5)
                     .padding(.leading, 14).padding(.trailing, mic ? 2 : 14).padding(.vertical, 7)
                 if mic {
@@ -376,14 +423,14 @@ private struct Composer: View {
             } label: {
                 Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
                     .frame(width: 34, height: 34)
-                    .background(live && !empty ? Palette.accent : Palette.disabled, in: Circle())
+                    .background(live && !empty ? Palette.fill : Palette.disabled, in: Circle())
             }
             .buttonStyle(.plain)
             .disabled(empty || !live)
             .accessibilityLabel("Send")
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.white)
+        .background(Palette.page)
         .overlay(alignment: .top) { Rectangle().fill(Palette.separator).frame(height: 1) }
         .onAppear {
             if let words = store.demoDictation { draft = words; dictation.demo() }
@@ -410,7 +457,7 @@ private struct JumpButton: View {
         Button(action: tap) {
             Image(systemName: "arrow.down").font(.system(size: 18, weight: .bold)).foregroundStyle(Palette.accent)
                 .frame(width: 44, height: 44)
-                .background(Color.white, in: Circle())
+                .background(Palette.card, in: Circle())
                 .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
@@ -469,9 +516,9 @@ private struct Bubble: View {
                 .environment(\.layoutDirection, Fmt.isRTL(m.body) ? .rightToLeft : .leftToRight)
                 .foregroundStyle(m.incoming ? Palette.ink : .white)
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(m.incoming ? Palette.field : Palette.accent, in: shape)
+                .background(m.incoming ? Palette.field : Palette.fill, in: shape)
                 .compositingGroup()
-                .opacity(m.incoming || m.state == "ok" ? 1 : 0.55)
+                .opacity(m.incoming || m.state == "ok" ? 1 : 0.88)
                 .contentShape(.contextMenuPreview, shape)
                 .contextMenu {
                     Button { UIPasteboard.general.string = m.body } label: { Label("Copy", systemImage: "doc.on.doc") }
@@ -488,6 +535,7 @@ private struct Bubble: View {
                 .buttonStyle(.plain)
                 .disabled(!canRetry)
                 .padding(.horizontal, 6).padding(.bottom, 6)
+                .transition(.opacity)
             } else if m.state == "queued" && lastInGroup {
                 Text(waiting).font(.app(12)).foregroundStyle(Palette.secondary)
                     .padding(.horizontal, 6).padding(.bottom, 6)
@@ -501,6 +549,7 @@ private struct Bubble: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: m.incoming ? .leading : .trailing)
+        .animation(.easeInOut(duration: 0.2), value: m.state)
     }
 }
 

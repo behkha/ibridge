@@ -52,7 +52,7 @@ private struct StatusWidgetEntryView: View {
 
     var body: some View {
         StatusWidgetView(snapshot: entry.snapshot, medium: family == .systemMedium, now: entry.date)
-            .containerBackground(Color.white, for: .widget)
+            .containerBackground(Palette.card, for: .widget)
             .widgetURL(URL(string: "ibridge://phone"))
     }
 }

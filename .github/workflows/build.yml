@@ -105,6 +105,13 @@ jobs:
             set -- $l; lang=$1; loc=$2; if [ "$lang" = fa ]; then sfx=-fa; else sfx=; fi
             for s in widget-small widget-medium; do shot "$s$sfx" "$s" "$lang" "$loc"; done
           done
+          # The nineteen features in the dark theme (main's M8), English.
+          for s in phone phone-offline settings activity spam spam-chat jump dictating lock icon contacts-birthday widget-small widget-medium; do
+            xcrun simctl terminate booted app.ibridge.ios 2>/dev/null || true
+            xcrun simctl launch booted app.ibridge.ios -demo "$s" -appearance dark -AppleLanguages "(en)" -AppleLocale en_US
+            sleep 7
+            xcrun simctl io booted screenshot "screenshots/F4-dark-$s.png"
+          done
       # The swipe needs a real gesture: a UI-driving bundle (ios/Shots) saves F4-swipe(-fa).png. Never fails the build.
       - name: Screenshots (swipe to call)
         continue-on-error: true

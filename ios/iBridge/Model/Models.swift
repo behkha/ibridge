@@ -31,6 +31,18 @@ struct Outgoing: Codable, Equatable {
     var sent: Bool?
 }
 
+/// The call CallKit has on this iPhone, as the call screen shows it. Not stored.
+struct ActiveCall: Equatable, Identifiable {
+    enum Phase { case calling, active, failed }
+    var id: UUID
+    var addr: String
+    var name: String? = nil
+    var outgoing: Bool
+    var phase = Phase.calling
+    var since: Date?    // connected
+    var muted = false
+}
+
 struct Call: Codable, Identifiable, Equatable {
     var id: String
     var addr: String
@@ -89,6 +101,9 @@ struct AwayPeriod: Codable, Equatable {
     var from: Date
     var to: Date
 }
+
+/// The button under a pairing that stopped: Apple's card again, the same code again, or unlinking the phone there is.
+enum PairingFix { case connect, tryAgain, unlink }
 
 enum LinkState: Equatable {
     case unpaired

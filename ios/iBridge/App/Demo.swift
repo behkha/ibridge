@@ -1,7 +1,10 @@
 import UIKit
 
 /// Launch arguments `-demo <scenario>` fill the store with the mockups' content, for CI screenshots.
-/// Scenarios: messages, calls, calls-offline, conversation, keypad, keypad-text, contacts, settings, pairing, pairing-code.
+/// Scenarios: messages, calls, calls-offline, conversation, keypad, keypad-text, contacts, settings, pairing, pairing-code,
+/// pairing-card, pairing-linking, pairing-closed, pairing-notfound, pairing-other (P5-Pairing).
+/// messages-card (the pill's card), messages-link (the pill relinking), pairing-done, pairing-done-code (M8-MotionTheme).
+/// `-appearance dark` sets the theme; `-motionAt 0.4` holds every clip at that second.
 /// Stage 1 of the nineteen features (F4): contacts-search (clear button), jump (scrolled up, 2 new), lock (the cover),
 /// dictating (the composer listening). The swipe to call is driven by `ios/Shots`, not a scenario.
 /// Stage 2: phone (the Phone tab linked), phone-offline (out of reach), settings (the Settings page behind the gear),
@@ -162,8 +165,16 @@ enum Demo {
         store.photos.demo = Dictionary(uniqueKeysWithValues: [(0, 0.06), (1, 0.5), (2, 0.02), (3, 0.58), (5, 0.72), (6, 0.9)].map { i, hue in ("c\(i)", portrait(hue)) }
             .filter { id, _ in store.contacts.contains { $0.id == id } })
         if !s.name.hasPrefix("contacts-none") { for i in [0, 1, 2, 4] where i < store.contacts.count { store.contacts[i].star = true } }
-        if s.name == "contacts-page" { store.demoContact = "c0" }
+        if s.name == "contacts-page" || s.name == "contacts-call" { store.demoContact = "c0" }
         if s.name == "contacts-plain" { store.demoContact = "c4" }
+        // call-screen, call-keypad, call-failed, call-nophoto, call-strip, contacts-call (P4-CallScreen).
+        if s.name.hasPrefix("call-") || s.name == "contacts-call" {
+            let addr = s.name == "call-nophoto" || s.name == "call-failed" ? "+982188204410" : "+989121110001"
+            let active = s.name != "call-screen" && s.name != "call-nophoto"
+            store.activeCall = ActiveCall(id: UUID(), addr: addr, outgoing: true, phase: s.name == "call-failed" ? .failed : active ? .active : .calling,
+                                          since: active ? Date().addingTimeInterval(-72) : nil, muted: s.name == "call-muted")
+            store.callShown = s.name != "call-strip" && s.name != "contacts-call"
+        }
         if s.name == "conversation" { store.demoThread = "+989121110001" }
         if s.name == "contacts-search" { store.demoQuery = fa ? "ر" : "Re" }
         // Stage 2: the Phone tab, its pages, and a contact's birthday and notes (mockup F4, sections 1, 2, "Same in every option").
@@ -209,5 +220,20 @@ enum Demo {
         store.audioState = s.name == "settings" || s.name == "keypad-text" ? "setup" : "ready"
         if s.name.hasPrefix("keypad") { store.demoNumber = "09121110001" }
         if s.name.hasPrefix("pairing") { store.peer = nil; store.link = .unpaired }
+        store.cardOpen = s.name == "pairing-card"
+        let galaxy = Fmt.isolate("Galaxy S21 Ultra")
+        switch s.name {
+        case "pairing-closed":
+            store.pairingError = String(localized: "\(galaxy) isn’t connected.")
+            store.pairingFix = .connect
+        case "pairing-notfound":
+            store.pairingError = String(localized: "Can’t find \(galaxy). Keep its pairing code open and nearby.")
+            store.pairingFix = .tryAgain
+        case "pairing-other":
+            store.peer = PairedPeer(publicKey: Data(), name: "Galaxy S21 Ultra")
+            store.pairingError = String(localized: "This is \(Fmt.isolate("Pixel 8a")). Unlink \(galaxy) first.")
+            store.pairingFix = .unlink
+        default: break
+        }
     }
 }

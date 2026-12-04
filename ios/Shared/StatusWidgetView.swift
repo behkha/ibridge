@@ -61,7 +61,7 @@ private struct StatusColumn: View {
                     .font(.app(13, .semibold)).foregroundStyle(Palette.ink)
                     ProgressFill(value: min(max(Double(b) / 100, 0), 1), color: s.linked ? Palette.linked : Palette.secondary, round: 2)
                         .frame(height: 4)
-                        .background((s.linked ? Palette.linkedCardInk : Palette.ink).opacity(0.16))
+                        .background((s.linked ? Palette.phoneInk : Palette.ink).opacity(0.16))
                         .clipShape(Capsule())
                 }
                 .accessibilityElement(children: .combine)

@@ -35,6 +35,6 @@ struct WidgetDemo: View {
         StatusWidgetView(snapshot: s, medium: width > 200, now: now)
             .padding(16) // WidgetKit's default content margins on iPhone
             .frame(width: width, height: 158)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
