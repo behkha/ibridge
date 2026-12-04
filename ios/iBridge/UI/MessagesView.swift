@@ -464,7 +464,7 @@ private struct JumpButton: View {
                         Text(Fmt.digits(count > 99 ? "99+" : "\(count)"))
                             .font(.app(12, .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
-                            .background(Palette.accent, in: Capsule())
+                            .background(Palette.fill, in: Capsule())
                             .padding(.trailing, -4).padding(.top, -6) // padding, not offset: it mirrors in Persian
                     }
                 }

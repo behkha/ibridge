@@ -76,6 +76,7 @@ struct PhoneView: View {
             .frame(height: 32)
             .accessibilityLabel("Settings")
             Text("Phone").font(.app(Font.isPersian ? 32 : 34, .bold)).foregroundStyle(Palette.ink)
+            CallStrip() // the way back to a call, as on every tab
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
@@ -98,6 +99,8 @@ struct PhoneView: View {
 struct PhoneCard: View {
     @Environment(Store.self) private var store
     @Environment(\.central) private var central
+    /// Syncs that just ended, and when: their line becomes a tick (M8-MotionTheme).
+    @State private var ended: [String: Date] = [:]
 
     var body: some View {
         let linked = store.link == .linked
@@ -105,7 +108,11 @@ struct PhoneCard: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    LinkGlyph(linked: linked, color: linked ? Palette.linked : Palette.secondary).scaleEffect(1.6, anchor: .leading).frame(height: 16)
+                    if Motion.shared.awaySince != nil {
+                        FallingDots()
+                    } else {
+                        LinkGlyph(linked: linked, color: linked ? Palette.linked : Palette.secondary).scaleEffect(1.6, anchor: .leading).frame(height: 16)
+                    }
                     Spacer()
                     if let q = store.linkQuality {
                         HStack(spacing: 6) {
@@ -114,31 +121,38 @@ struct PhoneCard: View {
                         }
                     }
                 }
+                .modifier(CardRow(index: 0))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.app(22, .semibold))
                     if let detail { Text(detail).font(.app(15)).foregroundStyle(linked ? ink : Palette.caption) }
                 }
+                .modifier(CardRow(index: 1))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             // Debug: hold to measure the link (`bench`, PROTOCOL.md 6); the result shows in an alert.
             .onLongPressGesture(minimumDuration: 2) { central?.startBench() }
             .accessibilityElement(children: .combine)
-            ForEach(runs, id: \.0) { kind, run in
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        Text(kind)
-                        Spacer(minLength: 8)
-                        Text("\(run.done.formatted()) of \((run.done + run.left).formatted())").tabularDigits()
+            ForEach(Self.kinds, id: \.0) { kind, name, done in
+                if let run = store.runs[kind] {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text(name)
+                            Spacer(minLength: 8)
+                            RollText(text: String(localized: "\(run.done.formatted()) of \((run.done + run.left).formatted())"))
+                        }
+                        .font(.app(15))
+                        ProgressFill(value: Double(run.done) / Double(max(run.done + run.left, 1)), color: linked ? Palette.linked : Palette.secondary, round: 3)
+                            .frame(height: 6)
+                            .background(linked ? Palette.linkedTrack : Palette.awayFill)
+                            .clipShape(Capsule())
                     }
-                    .font(.app(15))
-                    ProgressFill(value: Double(run.done) / Double(max(run.done + run.left, 1)), color: linked ? Palette.linked : Palette.secondary, round: 3)
-                        .frame(height: 6)
-                        .background(linked ? Palette.linkedTrack : Palette.awayFill)
-                        .clipShape(Capsule())
+                    .accessibilityElement(children: .combine)
+                } else if let at = ended[kind] {
+                    SyncDone(name: name, done: done, at: at)
                 }
-                .accessibilityElement(children: .combine)
             }
+            .modifier(CardRow(index: 2))
             Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                 let cells = stats(linked)
                 ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { i in
@@ -148,12 +162,13 @@ struct PhoneCard: View {
                     }
                 }
             }
+            .modifier(CardRow(index: 3))
             if linked {
                 Button { central?.ringPhone(!store.phoneSound) } label: {
                     Label(store.phoneSound ? LocalizedStringKey("Stop the sound") : LocalizedStringKey("Play a sound on it"), systemImage: "bell.fill")
                         .font(.app(17, .semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 48)
-                        .background(Palette.linked, in: Capsule())
+                        .background(Palette.strip, in: Capsule()) // under white text the green stays dark in dark mode
                 }
                 .buttonStyle(FilledButtonStyle())
                 .disabled(store.phoneSoundAsked)
@@ -163,7 +178,21 @@ struct PhoneCard: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(linked ? Palette.linkedBg : Palette.awayCard, in: RoundedRectangle(cornerRadius: 22))
+        .onChange(of: Set(store.runs.keys)) { was, now in
+            guard store.peer != nil, store.link == .linked, Motion.active, !Motion.calm else { return }
+            for kind in was.subtracting(now) {
+                let at = Date()
+                ended[kind] = at
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                    if ended[kind] == at { Motion.run(.table(Table.push, 0.4)) { ended[kind] = nil } }
+                }
+            }
+        }
     }
+
+    private static let kinds = [("sms", String(localized: "Texts"), String(localized: "Texts up to date")),
+                                ("calls", String(localized: "Calls"), String(localized: "Calls up to date")),
+                                ("contacts", String(localized: "Contacts"), String(localized: "Contacts up to date"))]
 
     private func quality(_ q: Int) -> LocalizedStringKey {
         switch q {
@@ -196,12 +225,6 @@ struct PhoneCard: View {
             return battery.map { String(localized: "Since \(time). Last seen at \($0).") } ?? String(localized: "Since \(time).")
         default: return nil
         }
-    }
-
-    /// Kinds with a sync longer than one page, while any runs.
-    private var runs: [(String, SyncRun)] {
-        [("sms", String(localized: "Texts")), ("calls", String(localized: "Calls")), ("contacts", String(localized: "Contacts"))]
-            .compactMap { kind, title in store.runs[kind].map { (title, $0) } }
     }
 
     /// Battery, each SIM, and while linked storage and internet. A field an older Android doesn't send is left out.
@@ -429,11 +452,7 @@ struct SettingsPage: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .confirmationDialog("Unlink \(store.peerName)?", isPresented: $confirmUnlink, titleVisibility: .visible) {
-            Button("Unlink", role: .destructive) { central?.unpair() }
-        } message: {
-            Text("This iPhone stops getting texts and calls until you pair again.")
-        }
+        .unlinkDialog($confirmUnlink, store: store) { central?.unpair() }
     }
 }
 
@@ -544,5 +563,61 @@ extension Fmt {
     /// "96 GB" in the locale's digits; phones count storage in powers of ten, as this does.
     static func bytes(_ n: Int64) -> String {
         n.formatted(.byteCount(style: .decimal, allowedUnits: [.mb, .gb, .tb], spellsOutZero: true, includesActualByteCount: false))
+    }
+}
+
+// M8-MotionTheme, from main's Settings card: the card's rows come in one by one when it drops from the pill.
+private struct CardRow: ViewModifier {
+    @Environment(\.cardRows) private var here
+    var index: Int
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(here ? 1 : 0)
+            .blur(radius: here ? 0 : 4)
+            .animation(!here ? nil : Motion.calm ? .easeInOut(duration: 0.2) : .linear(duration: 0.12).delay(0.1 + Double(index) * 0.042), value: here)
+    }
+}
+
+/// "Sync tick": the line runs to its end and bends up into a tick.
+private struct SyncDone: View {
+    @Environment(\.layoutDirection) private var direction
+    var name: String
+    var done: String
+    var at: Date
+
+    var body: some View {
+        Clip(start: at, length: 0.6) { t in
+            VStack(alignment: .leading, spacing: 7) {
+                ZStack(alignment: .leading) {
+                    Text(name).opacity(1 - Table.ramp(t, 0.167, 0.2))
+                    Text(done).opacity(Table.ramp(t, 0.167, 0.2))
+                }
+                .font(.app(15))
+                .offset(y: 4 * Table.at(t - 0.033, Table.title, 0.5) / 100)
+                LineTick(t: t, rtl: direction == .rightToLeft)
+                    .stroke(Palette.linked, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                    .frame(height: 6)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+    }
+
+    private struct LineTick: Shape {
+        var t: Double
+        var rtl: Bool
+
+        func path(in r: CGRect) -> Path {
+            let x = rtl ? r.minX + 2 : r.maxX - 22
+            let y = r.midY
+            var p = Path()
+            p.move(to: CGPoint(x: rtl ? r.maxX : r.minX, y: y))
+            p.addLine(to: CGPoint(x: x, y: y))
+            p.addLine(to: CGPoint(x: x + 7, y: y + 5))
+            p.addLine(to: CGPoint(x: x + 20, y: y - 10))
+            let line = abs((rtl ? r.maxX : r.minX) - x)
+            let all = line + hypot(7, 5) + hypot(13, 15)
+            return p.trimmedPath(from: line / all * Table.at(t, Table.line, 0.367) / 100, to: (line + (all - line) * Table.ramp(t, 0.334, 0.6)) / all)
+        }
     }
 }

@@ -150,7 +150,7 @@ struct LockCover: View {
                 Text(lock.unlockTitle)
                     .font(.app(17, .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 28).frame(height: 50)
-                    .background(Palette.accent, in: Capsule())
+                    .background(Palette.fill, in: Capsule())
             }
             .buttonStyle(FilledButtonStyle())
             .padding(.top, glyph == nil ? 40 : 0)
